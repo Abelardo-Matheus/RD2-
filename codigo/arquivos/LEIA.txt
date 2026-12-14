@@ -1,0 +1,1 @@
+Coloque aqui os arquivos que o servidor vai compartilhar (ex.: teste80MB.bin - veja o README).

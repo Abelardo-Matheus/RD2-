@@ -1,0 +1,359 @@
+\documentclass[12pt]{article}
+\usepackage{sbc-template}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx,url,booktabs,float,xcolor,tikz,listings,array}
+\usetikzlibrary{arrows.meta}
+\renewcommand{\figurename}{Figura}
+\renewcommand{\tablename}{Tabela}
+\renewcommand{\refname}{Referências}
+\lstset{basicstyle=\ttfamily\scriptsize,frame=single,columns=fullflexible,keepspaces=true,
+        backgroundcolor=\color{black!3},breaklines=true}
+\sloppy
+
+\title{Transferência Confiável de Arquivos sobre UDP\\ com Janela Deslizante e Seleção de Servidor por RTT}
+\author{Matheus Abelardo Trevenzole Araújo\inst{1}, [Nome do Integrante 2]\inst{1},
+  [Nome do Integrante 3]\inst{1}}
+\address{Departamento de Computação e Sistemas (DECSI) -- Instituto de Ciências Exatas e Aplicadas\\
+  Universidade Federal de Ouro Preto (UFOP) -- João Monlevade -- MG -- Brasil
+  \email{\{matheus.araujo, integrante2, integrante3\}@aluno.ufop.edu.br}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This work presents a reliable file transfer protocol built on top of UDP, inspired by QUIC. It uses a
+17-byte header with CRC32, password authentication, a Selective Repeat sliding window with
+per-packet timers and SHA-256 integrity checking. Experiments with an 80 MB file in four scenarios
+show throughput falling from 95,6 Mbps (RTT 25 ms, no loss) to 2,1 Mbps (RTT 400 ms, 5\% loss), as
+predicted by the window/RTT bound. A mini-CDN that picks the server with the lowest RTT made the
+download 6,3 times faster than using the distant server.
+\end{abstract}
+
+\begin{resumo}
+Este trabalho apresenta um protocolo de transferência confiável de arquivos sobre UDP, inspirado no
+QUIC. O protocolo usa um cabeçalho de 17 bytes com CRC32, autenticação por senha, janela deslizante com
+Repetição Seletiva e um temporizador por pacote, além de verificação de integridade com SHA-256.
+Experimentos com um arquivo de 80 MB em quatro cenários mostram a vazão caindo de 95,6 Mbps (RTT de
+25 ms, sem perda) para 2,1 Mbps (RTT de 400 ms, 5\% de perda), como previsto pelo limite janela/RTT.
+Um mini-CDN que escolhe o servidor de menor RTT tornou o download 6,3 vezes mais rápido do que
+usar o servidor distante.
+\end{resumo}
+
+\section{Introdução}
+O UDP entrega datagramas sem garantir chegada, ordem ou ausência de duplicatas. Protocolos modernos como
+o QUIC \cite{rfc9000} usam o UDP como base e implementam a confiabilidade na própria aplicação. Este
+trabalho segue a mesma ideia em escala didática: um sistema cliente-servidor de arquivos sobre UDP
+com login, listagem, download e upload. A entrega é confiável e em ordem graças a uma janela
+deslizante, e a integridade do arquivo é verificada com SHA-256. O protocolo foi avaliado em quatro
+cenários de atraso e perda. Também foi construído um mini-CDN em que o cliente escolhe o servidor
+mais próximo.
+
+\section{Fundamentação}
+\textbf{Janela deslizante.} No \emph{stop-and-wait}, o transmissor envia um pacote e espera seu ACK
+antes de enviar o próximo, e a vazão fica limitada a $\mathit{MSS}/\mathit{RTT}$. Com uma janela de
+$W$ pacotes enviados sem esperar confirmação, o limite sobe para $W\cdot\mathit{MSS}/\mathit{RTT}$.
+Na \emph{Repetição Seletiva} (SR), cada pacote tem seu próprio temporizador, só os perdidos são
+reenviados e o receptor guarda os pacotes que chegam fora de ordem. No \emph{Go-Back-N}, uma perda
+obriga a reenviar a janela inteira \cite{kurose}.
+
+\textbf{Temporização.} Um pacote é considerado perdido quando não é confirmado dentro do
+\emph{timeout} (RTO). O RTO deve acompanhar o RTT real. Aqui ele é $2\times$ o RTT médio
+(média móvel exponencial, como no TCP). Pelo algoritmo de Karn, pacotes reenviados não entram na
+média \cite{rfc6298}.
+
+\textbf{CDNs.} Redes de distribuição de conteúdo mantêm cópias do conteúdo em vários servidores e
+direcionam cada usuário a um servidor próximo, normalmente via DNS ou \emph{anycast} \cite{kurose}.
+
+\section{Projeto do protocolo}
+\subsection{Arquitetura}
+O servidor usa um único socket UDP (porta 5000) e atende um pedido por vez. O cliente faz login,
+pede a lista e depois um download (GET) ou um upload (PUT). Antes de uma transferência, quem vai
+\emph{receber} o arquivo envia PRONTO. Assim, os dados só começam a fluir quando os dois lados estão
+de acordo sobre o arquivo, o tamanho e o hash. A Figura~\ref{fig:fluxo} mostra um download completo.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=-0.5cm,>=Stealth,font=\scriptsize\sffamily]
+\node[font=\footnotesize\bfseries\sffamily] at (0,-1) {Cliente};
+\node[font=\footnotesize\bfseries\sffamily] at (7,-1) {Servidor};
+\draw[thick,gray] (0,-0.4) -- (0,11.6);
+\draw[thick,gray] (7,-0.4) -- (7,11.6);
+\foreach \y/\t/\d in {0/{AUTH ``senha''}/r, 1/{OK}/l, 2.2/{LIST}/r, 3.2/{OK + lista de arquivos}/l,
+  4.4/{GET \{arquivo\}}/r, 5.4/{OK \{tamanho, SHA-256\}}/l, 6.4/{PRONTO}/r,
+  7.6/{DATA seq = 0, 1, 2, \ldots{} (até W sem esperar)}/l, 8.6/{ACK seq, ack}/r,
+  9.8/{FIN \{estatísticas\}}/l, 10.8/{FIM}/r}{
+  \ifx\d r \draw[->] (0,\y) -- node[above=-1pt]{\t} (7,\y+0.5);
+  \else \draw[->] (7,\y) -- node[above=-1pt]{\t} (0,\y+0.5); \fi }
+\end{tikzpicture}
+\caption{Mensagens trocadas em um download. No upload (PUT) os papéis se invertem: o servidor
+responde PRONTO e o cliente envia os DATA.}\label{fig:fluxo}
+\end{figure}
+
+\subsection{Cabeçalho e mensagens}
+Todo pacote começa com o cabeçalho da Tabela~\ref{tab:cab}, seguido de até $\mathit{MSS}=1400$ bytes
+de dados. Somados os cabeçalhos IP e UDP (28 bytes), o pacote fica abaixo da MTU Ethernet (1500 bytes)
+e não é fragmentado. As mensagens de controle levam seus dados em JSON (Tabela~\ref{tab:tipos}).
+
+\begin{table}[!htbp]
+\centering
+\caption{Cabeçalho do protocolo (17 bytes, em ordem de rede).}\label{tab:cab}
+\footnotesize
+\begin{tabular}{llll}
+\toprule
+Campo & Bytes & Posição & Para que serve\\
+\midrule
+tipo & 1 & 0 & tipo da mensagem (Tabela~\ref{tab:tipos})\\
+seq & 4 & 1 & número do pacote (0, 1, 2, \ldots)\\
+ack & 4 & 5 & no ACK: próximo pacote que o receptor espera\\
+janela & 2 & 9 & tamanho da janela, em pacotes\\
+tamanho & 2 & 11 & quantos bytes de dados vêm depois do cabeçalho\\
+checksum & 4 & 13 & CRC32 do cabeçalho e dos dados (detecta corrupção)\\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{table}[!htbp]
+\centering
+\caption{Tipos de mensagem.}\label{tab:tipos}
+\footnotesize
+\begin{tabular}{lll}
+\toprule
+Código & Mensagem & Significado\\
+\midrule
+1 & AUTH & login com senha\\
+2 & LIST & pedido da lista de arquivos\\
+3 / 4 & GET / PUT & pedido de download / upload (nome, tamanho, hash em JSON)\\
+5 / 6 & OK / ERRO & resposta positiva (com dados) / mensagem de erro\\
+7 & PRONTO & ``pode começar a enviar'' (enviado por quem vai receber)\\
+8 / 9 & DATA / ACK & pedaço do arquivo / confirmação\\
+10 / 11 & FIN / FIM & ``terminei'' (com estatísticas) / ``recebi tudo''\\
+12 / 13 & PING / PONG & medição de RTT (mini-CDN)\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Implementação}
+O código, em Python 3 e sem bibliotecas externas, tem três arquivos: \texttt{protocolo.py} (cabeçalho,
+simulação de rede e transferência confiável), \texttt{servidor.py} e \texttt{cliente.py}. Um quarto
+arquivo, \texttt{experimentos.py}, roda os cenários e gera os gráficos.
+
+\textbf{Mensagens de controle.} A função \texttt{pedir()} envia a mensagem e espera a resposta por 1~s.
+Se a resposta não chegar, reenvia, até 10 vezes. Se ainda assim não houver resposta, o programa mostra
+\emph{``sem resposta do outro lado (falha de comunicação)''}.
+
+\textbf{Transmissor (Repetição Seletiva).} O transmissor guarda a \emph{base} (primeiro pacote ainda sem
+ACK) e o \emph{próximo} pacote a enviar, e envia enquanto $\mathit{próximo} < \mathit{base}+W$. Para
+cada pacote enviado, guarda a hora do envio. Ao chegar um ACK, o pacote \texttt{seq} é confirmado
+(ACK seletivo), assim como todos os anteriores a \texttt{ack} (ACK cumulativo), e a base avança. A
+cada 10~ms, os pacotes sem ACK há mais tempo que o RTO são reenviados, um a um. A SR foi escolhida porque, com 5\% de perda e
+$W=256$, quase toda janela tem alguma perda ($0{,}95^{256}\approx 2\times10^{-6}$ de chance de não
+ter): no Go-Back-N, quase todas as janelas seriam reenviadas por inteiro.
+
+\textbf{Receptor.} O receptor guarda cada DATA na posição \texttt{seq} de uma lista, mesmo que
+chegue fora de ordem. A variável \emph{esperado} avança enquanto não há buracos, e cada DATA é
+respondido com \texttt{ACK(seq, ack=esperado)}. O arquivo só é montado quando todos os pedaços
+chegaram, o que garante a entrega em ordem. Pacotes com checksum errado são descartados sem ACK, e
+o transmissor os recupera pelo timeout.
+
+\textbf{Fim e integridade.} O transmissor envia FIN com suas estatísticas (pacotes novos,
+retransmissões, RTT) até receber FIM. O servidor informa o SHA-256 do arquivo antes do download; o
+cliente calcula o hash do que recebeu e compara. No upload, o servidor só grava o arquivo se os
+hashes forem iguais.
+
+\textbf{Tratamento de erros.} Pacote corrompido (CRC32 diferente): descartado e contado. Sem
+resposta: aviso de falha de comunicação. Transmissor que para no meio: o receptor desiste após 30~s.
+Senha errada, arquivo inexistente e pedido sem login: o servidor responde ERRO com o motivo. Hash
+diferente: \emph{``integridade: FALHOU!''}. O nome do arquivo passa por \texttt{basename}, o que
+impede o acesso a pastas fora da pasta compartilhada.
+
+\section{Metodologia}
+Os testes foram feitos em uma máquina virtual Linux (Intel Xeon de 2,30~GHz, 2 núcleos, Python
+3.13), com cliente e servidor na mesma máquina (\emph{loopback}). Como o enunciado permite, atraso e
+perda foram simulados na aplicação. A classe \texttt{Rede} segura cada pacote por $\mathit{RTT}/2$
+antes de enviá-lo, usando uma fila e uma \emph{thread}, sem travar o protocolo, e descarta cada pacote
+com probabilidade $p$. Cliente e servidor fazem isso, então o RTT total é o configurado e a perda vale
+$p$ em cada sentido. Foi usado um arquivo de 80~MB de bytes aleatórios (57.143 pacotes), com $W=256$
+e 3 repetições por cenário.
+
+Métricas: \textbf{RTT}, a média medida pelo transmissor; \textbf{vazão}, $8\times\mathit{bytes}/\mathit{tempo}$;
+\textbf{perda}, $1 - \mathit{recebidos}/\mathit{enviados}$ no sentido dos dados; e
+\textbf{retransmissões}, contadas pelo transmissor.
+
+\section{Resultados}
+Nas 12 execuções o arquivo chegou íntegro:
+\begin{lstlisting}
+SHA-256 original : cad6ad36d1ec60a6ed58fbe099ea4f13979542f632b29de6b176176c647210d5
+SHA-256 recebido : cad6ad36d1ec60a6ed58fbe099ea4f13979542f632b29de6b176176c647210d5
+\end{lstlisting}
+
+\begin{table}[!htbp]
+\centering
+\caption{Resultados por cenário (média de 3 execuções, 80 MB, $W=256$). ``Teórico'' $=W\cdot\mathit{MSS}/\mathit{RTT}$.}\label{tab:res}
+\footnotesize
+\begin{tabular}{clrrrrrr}
+\toprule
+Cen. & RTT / perda & Tempo (s) & Vazão (Mbps) & Teórico & RTT med. (ms) & Retransm. & Perda med.\\
+\midrule
+1 & 25 ms / 0\% & 6,7 & 95,6 $\pm$ 1,2 & 114,7 & 25,5 & 0 & 0,00\% \\
+2 & 100 ms / 0\% & 23,6 & 27,2 $\pm$ 0,1 & 28,7 & 101,5 & 0 & 0,00\% \\
+3 & 100 ms / 5\% & 78,2 & 8,2 $\pm$ 0,1 & 28,7 & 101,1 & 5.633 & 5,02\% \\
+4 & 400 ms / 5\% & 302,5 & 2,1 $\pm$ 0,0 & 7,2 & 400,7 & 5.595 & 4,93\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=.9\textwidth]{figuras/cenarios.png}
+\caption{Vazão, RTT, perda e retransmissões nos quatro cenários.}\label{fig:cen}
+\end{figure}
+
+\textbf{Efeito do RTT (C1$\to$C2).} Sem perdas, quadruplicar o RTT reduziu a vazão de 95,6 para
+27,2~Mbps (3,5 vezes menos). Com janela fixa, o transmissor esgota os $W$ pacotes e fica parado
+esperando ACKs, então a vazão cai na proporção do RTT. Em C2 a vazão chegou a 95\% do limite
+teórico. A diferença vem do tempo que o Python leva para processar cada pacote (cerca de
+16~$\mu$s): enviar uma janela inteira leva alguns milissegundos, que se somam ao RTT. Por
+isso, em C1, onde o RTT é pequeno, a vazão ficou em 83\% do teórico.
+
+\textbf{Efeito da perda (C2$\to$C3).} Com o mesmo RTT, 5\% de perda reduziu a vazão em 70\%.
+Cada pacote perdido só é reenviado depois do RTO (2 RTTs), e enquanto isso a base da janela fica
+parada e impede o envio de pacotes novos. A perda medida (5,0\%) bate com a configurada. As
+retransmissões (9,9\% dos pacotes) superam a perda de dados porque ACKs também se perdem.
+
+\textbf{Pior caso (C4).} Com RTT de 400~ms e 5\% de perda, os dois efeitos se somam: o download de
+80~MB levou 303~s (cerca de 5,0 minutos), com vazão 45 vezes menor que em C1. Isso mostra
+o impacto de buscar conteúdo longe do usuário ou por enlaces de satélite.
+
+\textbf{Tamanho da janela.} A Tabela~\ref{tab:jan} e a Figura~\ref{fig:jan} comparam janelas sem
+perda, com um arquivo de 1~MB, já que com 80~MB o \emph{stop-and-wait} levaria horas. Com $W=1$ a
+vazão foi de apenas 0,11~Mbps em C2, contra 19,3~Mbps com $W=256$ (175 vezes mais). A
+vazão cresce quase em linha reta com $W$, acompanhando o limite teórico.
+
+\begin{table}[!htbp]
+\centering
+\caption{Vazão (Mbps) por tamanho de janela (arquivo de 1 MB, sem perda).}\label{tab:jan}
+\footnotesize
+\begin{tabular}{rrr}
+\toprule
+$W$ & C1 (RTT 25 ms) & C2 (RTT 100 ms)\\
+\midrule
+1 & 0,42 & 0,11 \\
+16 & 6,54 & 1,71 \\
+64 & 22,98 & 6,04 \\
+256 & 69,69 & 19,29 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=.72\textwidth]{figuras/janela.png}
+\caption{Vazão em função da janela; tracejado: limite teórico.}\label{fig:jan}
+\end{figure}
+
+\section{Mini-CDN}
+Foram executadas duas instâncias do servidor com os mesmos arquivos. Para representar a distância,
+cada uma soma um atraso fixo ao que envia: 5~ms no servidor A (perto) e 60~ms no servidor B (longe).
+Nos testes registrados aqui, as duas rodaram na mesma máquina, em portas diferentes. O cliente envia 5
+PINGs a cada servidor, calcula o RTT médio e escolhe o menor:
+\begin{lstlisting}
+RTT para 127.0.0.1:5011 = 60.26 ms
+RTT para 127.0.0.1:5010 = 5.20 ms
+Servidor escolhido: 127.0.0.1:5010 (menor RTT)
+\end{lstlisting}
+
+\textbf{Qual servidor foi escolhido?} O servidor A, com RTT de 5,2~ms contra 60,3~ms do servidor B.
+
+\textbf{Qual o impacto no desempenho?} O download de 80~MB levou 14,8~s no servidor B
+(43,2~Mbps) e 2,4~s com a escolha automática (270,2~Mbps), ou seja, 6,3 vezes mais
+rápido (Figura~\ref{fig:cdn}). Como a vazão com janela fixa é inversamente proporcional ao RTT, o
+servidor mais próximo entrega mais rápido. Medir o RTT custa só 10 trocas de PING/PONG.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=.58\textwidth]{figuras/cdn.png}
+\caption{Vazão no mini-CDN.}\label{fig:cdn}
+\end{figure}
+
+\textbf{Relação com o mapeamento das CDNs.} Uma CDN precisa decidir qual servidor atende cada usuário.
+O jeito mais comum é pelo DNS: quando o usuário pergunta o endereço do site, o DNS da CDN responde com o
+IP de um servidor escolhido por latência, carga e localização. Outra forma é o \emph{anycast}, em que
+vários servidores anunciam o mesmo IP e o roteamento leva ao mais próximo \cite{kurose}. Nosso mini-CDN
+faz o mesmo tipo de escolha, mas no próprio cliente e medindo o RTT de verdade. A vantagem é medir a
+latência real; as desvantagens são que o cliente precisa conhecer a lista de servidores e que a carga
+de cada um não é considerada.
+
+\section{Capturas e evidências}
+O tráfego foi capturado em arquivos \texttt{.pcap}, que abrem no Wireshark com o dissector
+\texttt{rc2\_dissector.lua} (pasta \texttt{capturas}). Trechos decodificados de um download com RTT de
+100~ms e 5\% de perda:
+
+\textbf{Pedido e ACKs.} Depois de GET, OK e PRONTO, os DATA saem em rajada. Cada ACK traz o
+\texttt{seq} recebido e o próximo esperado (\texttt{ack}). Quando o pacote 14 se perde, o
+\texttt{ack} fica parado em 14, mas os ACKs seletivos continuam confirmando os pacotes seguintes:
+\begin{lstlisting}
+   No.  Tempo(s)  Origem  Destino Tipo         seq    ack  jan   len
+     3    0.0556  :49047  :5010   GET            0      0    0    87 
+     4    0.1155  :5010   :49047  OK             0      0    0    98 
+     5    0.1658  :49047  :5010   PRONTO         0      0    0     0 
+     6    0.2210  :5010   :49047  DATA           0      0  256  1400 
+     7    0.2211  :5010   :49047  DATA           1      0  256  1400 
+     8    0.2211  :5010   :49047  DATA           2      0  256  1400 
+   252    0.2720  :49047  :5010   ACK            0      1    0     0 
+   253    0.2720  :49047  :5010   ACK            1      2    0     0 
+   254    0.2720  :49047  :5010   ACK            2      3    0     0 
+   ...
+   265    0.2720  :49047  :5010   ACK           13     14    0     0 
+   266    0.2721  :49047  :5010   ACK           15     14    0     0 
+   267    0.2721  :49047  :5010   ACK           16     14    0     0 
+   268    0.2721  :49047  :5010   ACK           18     14    0     0 
+   269    0.2721  :49047  :5010   ACK           20     14    0     0 
+\end{lstlisting}
+
+\textbf{Retransmissões.} Pacotes que aparecem mais de uma vez na captura:
+\begin{lstlisting}
+DATA: 1429 sequencias distintas, 1499 envios, 70 retransmissoes em 69 sequencias
+exemplo: DATA seq=23 enviado em 0.2212s, 0.4415s  (intervalo = 0.220s ~ RTO)
+exemplo: DATA seq=30 enviado em 0.2212s, 0.4415s  (intervalo = 0.220s ~ RTO)
+\end{lstlisting}
+O intervalo entre as duas cópias é de cerca de 2 RTTs (o RTO). Como a perda é simulada antes do envio,
+a cópia perdida não aparece na captura. Por isso a captura mostra menos repetições do que as
+158 retransmissões contadas pelo transmissor.
+
+\textbf{Escolha do servidor.} PINGs para os dois servidores, os RTTs medidos e o login apenas no escolhido:
+\begin{lstlisting}
+   No.  Tempo(s)  Origem  Destino Tipo         seq    ack  jan   len
+     1    0.0000  :36551  :5011   PING           0      0    0     0 
+     2    0.0605  :5011   :36551  PONG           0      0    0     0 
+     3    0.0605  :36551  :5011   PING           1      0    0     0 
+     4    0.1207  :5011   :36551  PONG           1      0    0     0 
+   ...
+    11    0.3016  :36551  :5010   PING           0      0    0     0 
+    12    0.3068  :5010   :36551  PONG           0      0    0     0 
+    21    0.3279  :36551  :5010   AUTH           0      0    0     6 
+PING/PONG com :5011 seq=0: RTT = 60.49 ms
+PING/PONG com :5010 seq=0: RTT = 5.21 ms
+\end{lstlisting}
+
+\section{Limitações e melhorias}
+\begin{itemize}
+\item A senha viaja em texto puro; criptografia ou desafio-resposta resolveriam.
+\item A janela é fixa. Um controle de congestionamento (como no TCP) ajustaria $W$ à rede.
+\item A recuperação de perdas depende só do timeout. A retransmissão rápida (após ACKs repetidos) ajudaria nos cenários C3 e C4.
+\item O servidor atende um pedido por vez, e o arquivo fica inteiro na memória.
+\item Os testes foram em \emph{loopback} com perda e atraso simulados. Numa rede real há variação de atraso e perdas em rajada.
+\end{itemize}
+
+\section{Conclusão}
+O protocolo entrega arquivos de forma confiável e em ordem sobre UDP. O SHA-256 conferiu em todas as
+execuções, mesmo com 5\% de perda e pacotes corrompidos de propósito. Os experimentos confirmaram que a
+vazão com janela fixa é limitada por $W\cdot\mathit{MSS}/\mathit{RTT}$ e que perdas pesam mais quando o
+RTT é alto. O mini-CDN mostrou na prática a principal motivação das CDNs: servir o conteúdo a partir do
+servidor mais próximo do usuário.
+
+\begin{thebibliography}{9}
+\bibitem{kurose} Kurose, J. F. e Ross, K. W. (2021). \emph{Redes de Computadores e a Internet: uma abordagem top-down}. 8ª ed. Pearson.
+\bibitem{rfc9000} Iyengar, J. e Thomson, M. (2021). \emph{QUIC: A UDP-Based Multiplexed and Secure Transport}. RFC 9000, IETF.
+\bibitem{rfc6298} Paxson, V., Allman, M., Chu, J. e Sargent, M. (2011). \emph{Computing TCP's Retransmission Timer}. RFC 6298, IETF.
+\end{thebibliography}
+\end{document}

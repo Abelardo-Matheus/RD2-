@@ -1,0 +1,167 @@
+\documentclass[12pt]{article}
+\usepackage{sbc-template}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx,url,booktabs,float,xcolor,tikz,listings,array}
+\usetikzlibrary{arrows.meta}
+\renewcommand{\figurename}{Figura}
+\renewcommand{\tablename}{Tabela}
+\renewcommand{\refname}{Referências}
+\lstset{basicstyle=\ttfamily\scriptsize,frame=single,columns=fullflexible,keepspaces=true,
+        backgroundcolor=\color{black!3},breaklines=true}
+\sloppy
+
+\newcommand{\pedido}[1]{\par\noindent\colorbox{black!6}{\parbox{\dimexpr\textwidth-2\fboxsep}{\small\textbf{O que o professor pediu:} #1}}\par\smallskip}
+\title{Transferência de Arquivos sobre UDP\\ (versão resumida e fácil de entender)}
+\author{Matheus Abelardo Trevenzole Araújo\inst{1}, [Nome do Integrante 2]\inst{1},
+  [Nome do Integrante 3]\inst{1}}
+\address{Departamento de Computação e Sistemas (DECSI) -- Instituto de Ciências Exatas e Aplicadas\\
+  Universidade Federal de Ouro Preto (UFOP) -- João Monlevade -- MG -- Brasil
+  \email{\{matheus.araujo, integrante2, integrante3\}@aluno.ufop.edu.br}}
+
+\begin{document}
+\maketitle
+
+\begin{resumo}
+Fizemos um programa que envia arquivos de um computador para outro usando UDP, um protocolo que
+\emph{não} garante que os pacotes cheguem. Para resolver isso, numeramos os pacotes, confirmamos cada
+um (ACK) e reenviamos os que se perdem. No fim, conferimos com SHA-256 se o arquivo chegou idêntico.
+Testamos com um arquivo de 80 MB em 4 situações de rede: de 25~ms sem perda até 400~ms com 5\% de
+perda. A velocidade caiu de 95,6 para 2,1 Mbps. Também mostramos que escolher o servidor mais
+próximo deixa o download 6,3 vezes mais rápido.
+\end{resumo}
+
+\section{A ideia em uma frase}
+O UDP é como jogar cartas no correio sem rastreio: algumas se perdem e outras chegam fora de ordem.
+Nosso protocolo é o ``rastreio'' que colocamos por cima: \textbf{numerar, confirmar e reenviar}.
+
+\section{Cliente e servidor}
+\pedido{servidor com lista de arquivos, download e senha; cliente que conecta, lista, baixa e envia arquivos.}
+\begin{itemize}
+\item \textbf{Servidor} (\texttt{servidor.py}): fica esperando na porta 5000 e compartilha a pasta \texttt{arquivos}.
+\item \textbf{Cliente} (\texttt{cliente.py}): faz login e depois \texttt{list} (lista), \texttt{get} (baixa) ou \texttt{put} (envia).
+\item \textbf{Login}: o cliente manda a senha (AUTH). Se estiver errada, o servidor responde ERRO.
+\end{itemize}
+\begin{lstlisting}
+python servidor.py
+python cliente.py list
+python cliente.py get teste80MB.bin
+python cliente.py put meu_arquivo.pdf
+\end{lstlisting}
+
+\section{O cabeçalho: a ``etiqueta'' de cada pacote}
+\pedido{definir e documentar um cabeçalho próprio.}
+Cada pacote leva uma etiqueta de 17 bytes antes dos dados (até 1400 bytes por pacote):
+
+\begin{table}[!htbp]
+\centering\footnotesize
+\begin{tabular}{lll}
+\toprule
+Campo & Tamanho & Explicação simples\\
+\midrule
+tipo & 1 byte & que mensagem é essa (login, dados, confirmação\ldots)\\
+seq & 4 bytes & o número do pacote, como o número da página de um livro\\
+ack & 4 bytes & na confirmação: ``já tenho tudo até antes deste número''\\
+janela & 2 bytes & quantos pacotes podem ser enviados sem esperar confirmação\\
+tamanho & 2 bytes & quantos bytes de dados vêm junto\\
+checksum & 4 bytes & um ``resumo'' (CRC32) para saber se o pacote chegou estragado\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Como garantimos que tudo chega}
+\pedido{entrega confiável, em ordem, retransmissão, detecção de perda e timeout.}
+\begin{enumerate}
+\item \textbf{Numerar}: o arquivo é cortado em pedaços de 1400 bytes, numerados 0, 1, 2\ldots{} (80 MB = 57.143 pedaços).
+\item \textbf{Confirmar}: para cada pedaço que chega, o receptor responde ``ACK, recebi o número tal''.
+\item \textbf{Timeout}: cada pedaço enviado tem um cronômetro. Se a confirmação não chega em 2 vezes o tempo de ida e volta (RTT), consideramos que ele se perdeu.
+\item \textbf{Reenviar}: só o pedaço perdido é enviado de novo.
+\item \textbf{Ordem}: o receptor guarda cada pedaço na posição do seu número, como encaixar páginas soltas no lugar certo do livro. O arquivo só é montado quando não falta nenhuma.
+\end{enumerate}
+
+\section{Janela deslizante: não esperar à toa}
+\pedido{implementar janela deslizante (stop-and-wait perde pontos).}
+Esperar a confirmação de cada pedaço antes de mandar o próximo (\emph{stop-and-wait}) é como mandar uma
+carta e só escrever a próxima quando chega a resposta. A \textbf{janela} permite mandar até 256 pedaços
+seguidos sem esperar. Conforme as confirmações chegam, a janela ``desliza'' para frente. Resultado no
+nosso teste (RTT 100~ms): \textbf{0,11~Mbps} esperando um por um, contra \textbf{19,3~Mbps} com
+janela de 256, ou seja, \textbf{175 vezes mais rápido}.
+
+\section{Pacotes estragados e arquivo íntegro}
+\pedido{detectar dados corrompidos e validar o arquivo com SHA-256.}
+\begin{itemize}
+\item \textbf{Checksum (CRC32)}: se um único bit do pacote mudar no caminho, o resumo não bate e o pacote é jogado fora. Como ele não é confirmado, é reenviado.
+\item \textbf{SHA-256}: é a ``impressão digital'' do arquivo inteiro. O servidor manda o SHA-256 antes; no fim, o cliente calcula o do arquivo recebido e compara. Nos 12 testes foi sempre igual:
+\end{itemize}
+\begin{lstlisting}
+SHA-256 original : cad6ad36d1ec60a6ed58fbe099ea4f13979542f632b29de6b176176c647210d5
+SHA-256 recebido : cad6ad36d1ec60a6ed58fbe099ea4f13979542f632b29de6b176176c647210d5
+\end{lstlisting}
+
+\section{Mensagens de erro}
+\pedido{tratar exceções, detectar falhas de comunicação e mostrar mensagens adequadas.}
+Senha errada: \emph{``senha incorreta''}. Arquivo que não existe: \emph{``arquivo `x' não existe''}.
+Servidor desligado: \emph{``sem resposta do outro lado (falha de comunicação)''}. Pacote estragado:
+descartado e reenviado automaticamente.
+
+\section{Testes de desempenho}
+\pedido{medir RTT, vazão, perda e retransmissões em 4 cenários, com arquivo de pelo menos 80 MB, e mostrar em gráficos.}
+Simulamos a rede no próprio programa (atrasando e descartando pacotes de propósito). Cada cenário
+rodou 3 vezes:
+
+\begin{table}[!htbp]
+\centering\footnotesize
+\begin{tabular}{cccccc}
+\toprule
+Cenário & RTT & Perda & Tempo (80 MB) & Velocidade & Reenvios\\
+\midrule
+1 & 25 ms & 0\% & 7 s & 95,6 Mbps & 0 \\
+2 & 100 ms & 0\% & 24 s & 27,2 Mbps & 0 \\
+3 & 100 ms & 5\% & 78 s & 8,2 Mbps & 5.633 \\
+4 & 400 ms & 5\% & 303 s & 2,1 Mbps & 5.595 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=.85\textwidth]{figuras/cenarios.png}
+\caption{Resultados dos 4 cenários.}
+\end{figure}
+
+\textbf{O que os números mostram:}
+\begin{itemize}
+\item \textbf{Mais atraso, menos velocidade}: com a janela cheia, o transmissor fica parado esperando as confirmações. Se elas demoram 4 vezes mais (25~ms $\to$ 100~ms), a velocidade cai cerca de 4 vezes (95,6 $\to$ 27,2~Mbps). Regra: velocidade $\approx$ janela $\times$ 1400 bytes $\div$ RTT.
+\item \textbf{Perda atrapalha muito}: com 5\% de perda, a velocidade caiu mais 70\%, porque cada pedaço perdido segura a janela até ser reenviado.
+\item \textbf{Pior caso (satélite)}: 400~ms e 5\% de perda; os 80~MB levaram cerca de 5,0 minutos.
+\end{itemize}
+
+\section{Mini-CDN: escolher o servidor mais perto}
+\pedido{dois servidores; o cliente mede o RTT e escolhe o menor.}
+Rodamos dois servidores com os mesmos arquivos: A (perto, 5~ms) e B (longe, 60~ms). O cliente manda 5
+``PINGs'' para cada um, mede quanto tempo a resposta demora e escolhe o mais rápido:
+\begin{lstlisting}
+RTT para 127.0.0.1:5011 = 60.26 ms
+RTT para 127.0.0.1:5010 = 5.20 ms
+Servidor escolhido: 127.0.0.1:5010 (menor RTT)
+\end{lstlisting}
+\begin{itemize}
+\item \textbf{Escolhido}: servidor A (5,2~ms contra 60,3~ms).
+\item \textbf{Impacto}: 80~MB em 2,4~s, contra 14,8~s no servidor longe (6,3 vezes mais rápido).
+\item \textbf{Relação com CDNs}: Netflix, YouTube e outros fazem o mesmo em escala mundial. Eles têm cópias em vários lugares e mandam você para o servidor mais próximo, normalmente pelo DNS (o ``endereço'' do site responde com o IP de um servidor perto de você).
+\end{itemize}
+
+\section{Capturas (Wireshark)}
+\pedido{capturas com ACKs, retransmissões e escolha do servidor.}
+Os arquivos da pasta \texttt{capturas} abrem no Wireshark. O arquivo \texttt{rc2\_dissector.lua} faz o
+Wireshark mostrar os nomes dos campos do nosso cabeçalho. Neles aparecem os DATA e ACKs, pacotes
+enviados duas vezes (retransmissões) e os PINGs para os dois servidores.
+
+\section{Resumo final}
+\begin{itemize}
+\item UDP não garante nada; nós garantimos com \textbf{número + confirmação + reenvio}.
+\item A \textbf{janela} evita ficar esperando e deixa tudo até 175 vezes mais rápido.
+\item \textbf{Checksum} pega pacote estragado; \textbf{SHA-256} prova que o arquivo chegou igual.
+\item \textbf{Distância (RTT) e perda} são o que mais derrubam a velocidade, e por isso as CDNs colocam servidores perto das pessoas.
+\end{itemize}
+\end{document}

@@ -1,0 +1,15 @@
+Login feito.
+Baixando 'teste2MB.bin' (2000000 bytes)...
+
+------------------- RESULTADO -------------------
+tamanho          : 2.0 MB
+tempo            : 2.78 s
+vazão            : 5.76 Mbps
+RTT medido       : 114.7 ms
+retransmissões   : 158 (pacotes novos: 1429)
+perda medida     : 5.55 %
+corrompidos      : 0 pacotes descartados pelo checksum
+SHA-256 original : c1e3b7f6f7af40818f01c6599a214d3f27a5abb77b025b384fafd43f48cc0ca3
+SHA-256 recebido : c1e3b7f6f7af40818f01c6599a214d3f27a5abb77b025b384fafd43f48cc0ca3
+integridade      : OK
+-------------------------------------------------
