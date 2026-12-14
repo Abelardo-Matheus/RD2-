@@ -13,6 +13,12 @@ Integrantes: Matheus Abelardo Trevenzole Araújo · [Integrante 2] · [Integrant
 | `servidor.py` | servidor: login, lista, download e upload |
 | `cliente.py` | cliente: list, get, put, escolha de servidor por RTT e medições |
 | `experimentos.py` | roda os 4 cenários e gera o gráfico |
+| `testar_tudo.py` | roda **todos** os testes do enunciado sozinho e salva os resultados |
+
+## Testar tudo automaticamente
+- **Com dois computadores:** dê dois cliques no `EXECUTAR.cmd` (pasta de cima) nos dois PCs, conectados à mesma rede.
+  O primeiro aberto vira o servidor B; o segundo roda todos os testes. Os resultados ficam em `resultados_meu_pc/`.
+- **Com um computador só:** `python testar_tudo.py` (ou `python testar_tudo.py --repeticoes 1`, mais rápido).
 
 ## Preparação
 Crie o arquivo de teste de 80 MB dentro da pasta `arquivos`:

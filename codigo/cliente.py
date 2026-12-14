@@ -34,16 +34,17 @@ args = parser.parse_args()
 rede = Rede(criar_socket(), args.rtt / 2, args.perda, args.corromper)
 
 
-def medir_rtt(servidor, vezes=5):
+def medir_rtt(servidor, numero, vezes=5):
     """Manda PINGs e devolve o RTT médio em ms (None se o servidor não responder)."""
     tempos = []
     for i in range(vezes):
+        seq = numero * 100 + i                      # número único para cada servidor e PING
         inicio = time.time()
-        rede.enviar(montar(PING, i), servidor)
+        rede.enviar(montar(PING, seq), servidor)
         limite = inicio + 1.0
         while time.time() < limite:
-            p, origem = rede.receber(limite - time.time())
-            if p is not None and p.tipo == PONG and p.seq == i and origem == servidor:
+            p, _ = rede.receber(limite - time.time())
+            if p is not None and p.tipo == PONG and p.seq == seq:
                 tempos.append((time.time() - inicio) * 1000)
                 break
     return sum(tempos) / len(tempos) if tempos else None
@@ -58,8 +59,8 @@ def escolher_servidor():
     if len(lista) == 1:
         return lista[0]
     rtts = {}
-    for servidor in lista:
-        rtts[servidor] = medir_rtt(servidor)
+    for numero, servidor in enumerate(lista):
+        rtts[servidor] = medir_rtt(servidor, numero)
         texto = "não respondeu" if rtts[servidor] is None else f"{rtts[servidor]:.2f} ms"
         print(f"RTT para {servidor[0]}:{servidor[1]} = {texto}")
     vivos = {s: r for s, r in rtts.items() if r is not None}
