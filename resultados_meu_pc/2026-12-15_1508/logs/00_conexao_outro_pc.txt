@@ -1,0 +1,7 @@
+> python cliente.py --servidores 192.168.1.5:5000 list
+
+Login feito.
+Conexão estabelecida em 5 ms (2 idas e voltas: login + pedido)
+  LEIA.txt                                 95 bytes
+  teste1MB.bin                        1000000 bytes
+  teste80MB.bin                      80000000 bytes

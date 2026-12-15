@@ -51,6 +51,9 @@ parser.add_argument("--so-capturas", action="store_true",
                     help="refaz só as capturas do Wireshark na última pasta de resultados")
 parser.add_argument("--abrir-wireshark", action="store_true",
                     help="depois de capturar, instala o dissector e abre a captura completa no Wireshark")
+parser.add_argument("--sem-capturas", action="store_true", help="não grava as capturas do Wireshark")
+parser.add_argument("--sem-graficos", action="store_true", help="não gera os gráficos (use --so-graficos depois)")
+parser.add_argument("--so-graficos", action="store_true", help="só gera os gráficos dos últimos resultados")
 parser.add_argument("--pausar", action="store_true", help="espera ENTER antes de cada passo")
 parser.add_argument("--sem-detalhes", action="store_true", help="não mostra a saída do cliente na tela")
 parser.add_argument("ip_do_outro", nargs="?", default="", help="(opcional) IP do outro computador")
@@ -188,7 +191,7 @@ SERV_B = f"127.0.0.1:{PORTA_B}"
 ARQ = f"teste{args.mb}MB.bin"
 
 BASE_RESULTADOS = os.path.abspath(os.path.join(AQUI, "..", "resultados_meu_pc"))
-if args.so_cdn_e_graficos or args.so_capturas:
+if args.so_cdn_e_graficos or args.so_capturas or args.so_graficos:
     anteriores = sorted(d for d in os.listdir(BASE_RESULTADOS)
                         if os.path.exists(os.path.join(BASE_RESULTADOS, d, "resultados.csv"))) \
         if os.path.isdir(BASE_RESULTADOS) else []
@@ -301,6 +304,100 @@ def capturar(nome, segundos, acao):
     cap.wait()
     return destino if os.path.exists(destino) and os.path.getsize(destino) > 200 else None
 
+
+CENARIOS = [(1, 25, 0.0), (2, 100, 0.0), (3, 100, 0.05), (4, 400, 0.05)]
+
+
+def salvar_cdn(cdn):
+    with open(os.path.join(pasta, "resultados_cdn.json"), "w", encoding="utf-8") as f:
+        json.dump(cdn, f)
+
+
+def ler_cdn(pasta):
+    """Números do mini-CDN: do resultados_cdn.json ou, em resultados antigos, do RESUMO_DOS_TESTES.md."""
+    arquivo = os.path.join(pasta, "resultados_cdn.json")
+    if os.path.exists(arquivo):
+        return json.load(open(arquivo, encoding="utf-8"))
+    texto = open(os.path.join(pasta, "RESUMO_DOS_TESTES.md"), encoding="utf-8").read()
+    achar = lambda padrao: float(re.search(padrao, texto).group(1)) if re.search(padrao, texto) else 0
+    return dict(vazao_A=achar(r"Só servidor A: ([\d.]+)"), vazao_B=achar(r"só servidor B: ([\d.]+)"),
+                vazao_auto=achar(r"escolha automática: ([\d.]+)"))
+
+
+def gerar_graficos(pasta, cdn):
+    """Desenha os 3 gráficos a partir dos CSVs da pasta. Devolve (ok, detalhe)."""
+    linhas = list(csv.DictReader(open(os.path.join(pasta, "resultados.csv"), encoding="utf-8")))
+    jan = list(csv.DictReader(open(os.path.join(pasta, "resultados_janela.csv"), encoding="utf-8")))
+    vz = {(int(l["janela"]), int(l["cenario"])): float(l["vazao_mbps"]) for l in jan}
+    repeticoes = sum(1 for l in linhas if l["cenario"] == "1") or 1
+
+    def media(c, coluna):
+        v = [float(l[coluna]) for l in linhas if l["cenario"] == str(c)]
+        return sum(v) / len(v) if v else 0
+    cenarios = CENARIOS
+    try:
+        import matplotlib  # noqa: F401
+    except ImportError:
+        print("  instalando o matplotlib (só para os gráficos)...")
+        subprocess.run([PY, "-m", "pip", "install", "--user", "matplotlib"], env=AMBIENTE)
+        import importlib
+        import site
+        site.addsitedir(site.getusersitepackages())       # enxerga o pacote recém-instalado
+        importlib.invalidate_caches()
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        nomes = [f"C{n}\n{rtt} ms / {p:.0%}" for n, rtt, p in cenarios]
+        fig, eixos = plt.subplots(2, 2, figsize=(10, 7))
+        for eixo, (col, tit) in zip(eixos.flat, [("vazao_mbps", "Vazão (Mbps)"), ("rtt_medido_ms", "RTT medido (ms)"),
+                                                 ("perda_medida_pct", "Perda medida (%)"),
+                                                 ("retransmissoes", "Retransmissões")]):
+            vals = [media(n, col) for n, _, _ in cenarios]
+            eixo.bar(nomes, vals, color="#3b6ea5")
+            for i, v in enumerate(vals):
+                eixo.annotate(f"{v:.1f}", (i, v), ha="center", va="bottom", fontsize=9)
+            eixo.set_title(tit)
+            eixo.grid(axis="y", alpha=.3)
+        fig.suptitle(f"Desempenho nos 4 cenários (média de {repeticoes} execuções)")
+        fig.tight_layout()
+        fig.savefig(os.path.join(pasta, "grafico_cenarios.png"), dpi=150)
+        fig, ax = plt.subplots(figsize=(7, 4))
+        for c, rtt in [(1, 25), (2, 100)]:
+            ws = [1, 16, 64, 256]
+            ax.plot(ws, [vz[(w, c)] for w in ws], "o-", label=f"RTT {rtt} ms")
+        ax.set_xscale("log", base=2)
+        ax.set_yscale("log")
+        ax.set_xlabel("Janela (pacotes)")
+        ax.set_ylabel("Vazão (Mbps)")
+        ax.grid(alpha=.3, which="both")
+        ax.legend()
+        ax.set_title("Vazão x tamanho da janela")
+        fig.tight_layout()
+        fig.savefig(os.path.join(pasta, "grafico_janela.png"), dpi=150)
+        fig, ax = plt.subplots(figsize=(6, 3.5))
+        vals = [cdn["vazao_A"] or 0, cdn["vazao_B"] or 0, cdn["vazao_auto"] or 0]
+        ax.bar(["Servidor A (perto)", "Servidor B (longe)", "Escolha automática"], vals,
+               color=["#2ca02c", "#d62728", "#1f4e79"])
+        for i, v in enumerate(vals):
+            ax.annotate(f"{v:.1f}", (i, v), ha="center", va="bottom")
+        ax.set_ylabel("Vazão (Mbps)")
+        ax.set_title("Mini-CDN")
+        fig.tight_layout()
+        fig.savefig(os.path.join(pasta, "grafico_mini_cdn.png"), dpi=150)
+        return True, "grafico_cenarios.png, grafico_janela.png, grafico_mini_cdn.png"
+    except Exception as erro:
+        return False, f"não gerados ({erro}); instale com: pip install matplotlib"
+
+
+if args.so_graficos:
+    titulo(f"Gráficos dos resultados em:\n {pasta}")
+    passo("Gerar os gráficos",
+          "lê resultados.csv, resultados_janela.csv e os números do mini-CDN da última pasta de resultados "
+          "e desenha grafico_cenarios.png, grafico_janela.png e grafico_mini_cdn.png com o matplotlib.")
+    ok, detalhe = gerar_graficos(pasta, ler_cdn(pasta))
+    print(f"  [{'OK' if ok else 'FALHOU'}] {detalhe}")
+    sys.exit(0 if ok else 1)
 
 try:
     inicio_geral = time.time()
@@ -458,22 +555,25 @@ try:
             pass
 
         # ================================================================ 2) capturas
-        titulo("2) Capturas para o Wireshark")
-        passo("Gravar as capturas do Wireshark",
-              "usa o dumpcap (vem com o Wireshark) para gravar os pacotes de um login, de um download "
-              "com perda e da escolha de servidor em arquivos .pcapng.")
-        if DUMPCAP and INTERFACE:
-            c1 = capturar("captura_login_lista_erros", 12, lambda: (cliente("cap_lista", "list"),
-                                                                   cliente("cap_senha", "--senha", "x", "list")))
-            c2 = capturar("captura_download_rtt100_perda5", 15,
-                          lambda: cliente("cap_download", "--rtt", "100", "--perda", "0.05", "get", "teste2MB.bin"))
-            c3 = capturar("captura_escolha_servidor", 12,
-                          lambda: cliente("cap_cdn", "get", "teste1MB.bin", servidor=f"{SERV_B},{SERV_A}"))
-            ok = all([c1, c2, c3])
-            marcar("Capturas do Wireshark", ok, "salvas em capturas/" if ok else
-                   "não gravou (rode o PowerShell como administrador ou capture manualmente)")
+        if args.sem_capturas:
+            print("\n  (capturas do Wireshark ficam para o GRAFICOS_E_WIRESHARK.cmd)")
         else:
-            marcar("Capturas do Wireshark", False, "Wireshark/Npcap não encontrado: capture manualmente")
+            titulo("2) Capturas para o Wireshark")
+            passo("Gravar as capturas do Wireshark",
+                  "usa o dumpcap (vem com o Wireshark) para gravar os pacotes de um login, de um download "
+                  "com perda e da escolha de servidor em arquivos .pcapng.")
+            if DUMPCAP and INTERFACE:
+                c1 = capturar("captura_login_lista_erros", 12, lambda: (cliente("cap_lista", "list"),
+                                                                       cliente("cap_senha", "--senha", "x", "list")))
+                c2 = capturar("captura_download_rtt100_perda5", 15,
+                              lambda: cliente("cap_download", "--rtt", "100", "--perda", "0.05", "get", "teste2MB.bin"))
+                c3 = capturar("captura_escolha_servidor", 12,
+                              lambda: cliente("cap_cdn", "get", "teste1MB.bin", servidor=f"{SERV_B},{SERV_A}"))
+                ok = all([c1, c2, c3])
+                marcar("Capturas do Wireshark", ok, "salvas em capturas/" if ok else
+                       "não gravou (rode o PowerShell como administrador ou capture manualmente)")
+            else:
+                marcar("Capturas do Wireshark", False, "Wireshark/Npcap não encontrado: capture manualmente")
 
         # ================================================================ 3) desempenho
         cenarios = [(1, 25, 0.0), (2, 100, 0.0), (3, 100, 0.05), (4, 400, 0.05)]
@@ -569,63 +669,16 @@ try:
            escolha.splitlines()[-1] if escolha else "sem escolha")
 
     # ================================================================ 6) gráficos
-    titulo("6) Gráficos")
-    passo("Gerar os gráficos",
-          "lê resultados.csv e resultados_janela.csv e desenha grafico_cenarios.png, grafico_janela.png "
-          "e grafico_mini_cdn.png com o matplotlib.")
-    try:
-        import matplotlib  # noqa: F401
-    except ImportError:
-        print("  instalando o matplotlib (só para os gráficos)...")
-        subprocess.run([PY, "-m", "pip", "install", "--user", "matplotlib"], env=AMBIENTE)
-        import importlib
-        import site
-        site.addsitedir(site.getusersitepackages())       # enxerga o pacote recém-instalado
-        importlib.invalidate_caches()
-    try:
-        import matplotlib
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-        nomes = [f"C{n}\n{rtt} ms / {p:.0%}" for n, rtt, p in cenarios]
-        fig, eixos = plt.subplots(2, 2, figsize=(10, 7))
-        for eixo, (col, tit) in zip(eixos.flat, [("vazao_mbps", "Vazão (Mbps)"), ("rtt_medido_ms", "RTT medido (ms)"),
-                                                 ("perda_medida_pct", "Perda medida (%)"),
-                                                 ("retransmissoes", "Retransmissões")]):
-            vals = [media(n, col) for n, _, _ in cenarios]
-            eixo.bar(nomes, vals, color="#3b6ea5")
-            for i, v in enumerate(vals):
-                eixo.annotate(f"{v:.1f}", (i, v), ha="center", va="bottom", fontsize=9)
-            eixo.set_title(tit)
-            eixo.grid(axis="y", alpha=.3)
-        fig.suptitle(f"Desempenho nos 4 cenários (média de {args.repeticoes} execuções)")
-        fig.tight_layout()
-        fig.savefig(os.path.join(pasta, "grafico_cenarios.png"), dpi=150)
-        fig, ax = plt.subplots(figsize=(7, 4))
-        for c, rtt in [(1, 25), (2, 100)]:
-            ws = [1, 16, 64, 256]
-            ax.plot(ws, [vz[(w, c)] for w in ws], "o-", label=f"RTT {rtt} ms")
-        ax.set_xscale("log", base=2)
-        ax.set_yscale("log")
-        ax.set_xlabel("Janela (pacotes)")
-        ax.set_ylabel("Vazão (Mbps)")
-        ax.grid(alpha=.3, which="both")
-        ax.legend()
-        ax.set_title("Vazão x tamanho da janela")
-        fig.tight_layout()
-        fig.savefig(os.path.join(pasta, "grafico_janela.png"), dpi=150)
-        fig, ax = plt.subplots(figsize=(6, 3.5))
-        vals = [cdn["vazao_A"] or 0, cdn["vazao_B"] or 0, cdn["vazao_auto"] or 0]
-        ax.bar(["Servidor A (perto)", "Servidor B (longe)", "Escolha automática"], vals,
-               color=["#2ca02c", "#d62728", "#1f4e79"])
-        for i, v in enumerate(vals):
-            ax.annotate(f"{v:.1f}", (i, v), ha="center", va="bottom")
-        ax.set_ylabel("Vazão (Mbps)")
-        ax.set_title("Mini-CDN")
-        fig.tight_layout()
-        fig.savefig(os.path.join(pasta, "grafico_mini_cdn.png"), dpi=150)
-        marcar("Gráficos", True, "grafico_cenarios.png, grafico_janela.png, grafico_mini_cdn.png")
-    except Exception as erro:
-        marcar("Gráficos", False, f"não gerados ({erro}); instale com: pip install matplotlib")
+    salvar_cdn(cdn)
+    if args.sem_graficos:
+        print("\n  (gráficos ficam para o GRAFICOS_E_WIRESHARK.cmd)")
+    else:
+        titulo("6) Gráficos")
+        passo("Gerar os gráficos",
+              "lê resultados.csv e resultados_janela.csv e desenha grafico_cenarios.png, grafico_janela.png "
+              "e grafico_mini_cdn.png com o matplotlib.")
+        ok, detalhe = gerar_graficos(pasta, cdn)
+        marcar("Gráficos", ok, detalhe)
 
     # ================================================================ resumo
     passo("Escrever o resumo",

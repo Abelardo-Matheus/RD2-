@@ -1,0 +1,18 @@
+> python cliente.py --servidores 127.0.0.1:5100 --corromper 0.02 get teste2MB.bin
+
+Login feito.
+Conexão estabelecida em 2 ms (2 idas e voltas: login + pedido)
+Baixando 'teste2MB.bin' (2000000 bytes)...
+
+------------------- RESULTADO -------------------
+tamanho          : 2.0 MB
+tempo            : 0.37 s
+vazão            : 42.88 Mbps
+RTT medido       : 1.3 ms
+retransmissões   : 57 (pacotes novos: 1429)
+perda medida     : 2.09 %
+corrompidos      : 31 pacotes descartados pelo checksum
+SHA-256 original : 47674bed5497b8a5d35c0933aca3c7e651e0ebd19158132422d8b4c295a6fa93
+SHA-256 recebido : 47674bed5497b8a5d35c0933aca3c7e651e0ebd19158132422d8b4c295a6fa93
+integridade      : OK
+-------------------------------------------------

@@ -1,0 +1,4 @@
+> python cliente.py --servidores 127.0.0.1:5100 get naoexiste.bin
+
+Login feito.
+ERRO: arquivo 'naoexiste.bin' não existe

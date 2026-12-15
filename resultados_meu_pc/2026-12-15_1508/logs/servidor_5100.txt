@@ -1,0 +1,6 @@
+Servidor na porta UDP 5100, compartilhando a pasta 'arquivos'
+('127.0.0.1', 63079) fez login
+('127.0.0.1', 63080) errou a senha
+('127.0.0.1', 63081) fez login
+('127.0.0.1', 63081) pediu download de 'naoexiste.bin'
+  ERRO: arquivo 'naoexiste.bin' não existe

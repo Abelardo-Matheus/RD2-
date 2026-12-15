@@ -1,0 +1,31 @@
+Servidor na porta UDP 5100, compartilhando a pasta 'arquivos'
+('127.0.0.1', 49796) fez login
+('127.0.0.1', 53122) errou a senha
+('127.0.0.1', 49931) fez login
+('127.0.0.1', 49931) pediu download de 'naoexiste.bin'
+  ERRO: arquivo 'naoexiste.bin' não existe
+('127.0.0.1', 53397) fez login
+('127.0.0.1', 53397) pediu download de 'teste2MB.bin'
+  enviado: teste2MB.bin | 0.09 s | retransmissões: 0 | RTT: 1.4 ms
+('127.0.0.1', 56561) fez login
+('127.0.0.1', 56561) vai enviar 'arquivo_para_upload.bin'
+  SHA-256 original: 5555bfa911558cf7711ccdae45a7fa205d84a9834257fe7bdbd01ae4f53019ed
+  SHA-256 recebido: 5555bfa911558cf7711ccdae45a7fa205d84a9834257fe7bdbd01ae4f53019ed
+  recebido e salvo: arquivo_para_upload.bin (integridade OK)
+('127.0.0.1', 51485) fez login
+('127.0.0.1', 51485) pediu download de 'teste2MB.bin'
+  enviado: teste2MB.bin | 0.37 s | retransmissões: 57 | RTT: 1.3 ms
+('127.0.0.1', 58349) fez login
+('127.0.0.1', 58349) pediu download de 'teste2MB.bin'
+  enviado: teste2MB.bin | 1.98 s | retransmissões: 134 | RTT: 100.9 ms
+('127.0.0.1', 60948) fez login
+('127.0.0.1', 60949) errou a senha
+('127.0.0.1', 53653) fez login
+('127.0.0.1', 53653) pediu download de 'teste2MB.bin'
+  enviado: teste2MB.bin | 2.14 s | retransmissões: 141 | RTT: 110.8 ms
+('127.0.0.1', 61888) fez login
+('127.0.0.1', 61888) pediu download de 'teste1MB.bin'
+  enviado: teste1MB.bin | 0.05 s | retransmissões: 0 | RTT: 2.1 ms
+('127.0.0.1', 60762) fez login
+('127.0.0.1', 60762) pediu download de 'teste80MB.bin'
+  enviado: teste80MB.bin | 7.75 s | retransmissões: 0 | RTT: 26.7 ms

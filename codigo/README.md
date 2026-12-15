@@ -19,8 +19,11 @@ Integrantes: Matheus Abelardo Trevenzole Araújo (19.02.8108, matheus.trevenzoli
 
 ## Testar tudo automaticamente
 - **Com dois computadores:** dê dois cliques no `EXECUTAR.cmd` (pasta de cima) nos dois PCs, conectados à mesma
-  rede, e escolha a opção **1** (tudo, com os extras) ou **2** (só os testes) nos dois. O primeiro aberto vira o
-  servidor B; o segundo roda todos os testes. Os resultados ficam em `resultados_meu_pc/`.
+  rede, e escolha a opção **1** (testes + extras) ou **2** (só os testes) nos dois. O primeiro aberto vira o
+  servidor B; o segundo roda todos os testes, explicando cada passo. Os resultados ficam em `resultados_meu_pc/`.
+- **Gráficos e Wireshark:** depois, dois cliques no `GRAFICOS_E_WIRESHARK.cmd` (pasta de cima). Ele gera os
+  gráficos da última pasta de resultados (`python testar_tudo.py --so-graficos`) e/ou grava as capturas e abre o
+  Wireshark (`python testar_tudo.py --so-capturas --abrir-wireshark`).
 - **Com um computador só:** `python testar_tudo.py` (ou `python testar_tudo.py --repeticoes 1`, mais rápido).
 
 ## Preparação
@@ -45,8 +48,8 @@ Mostra **ao vivo**, no navegador, os números de quem está **enviando** o arqui
 retransmissões e janela atual (pacotes no ar sem ACK / janela máxima), com um gráfico de vazão e RTT.
 Usa só a biblioteca padrão do Python (`http.server`).
 
-- **Jeito fácil:** `EXECUTAR.cmd` (pasta de cima), opção **5**. Ele abre o servidor com o painel,
-  abre o navegador e baixa um arquivo de 20 MB com RTT de 100 ms e 5% de perda.
+- **Jeito fácil:** `EXECUTAR.cmd` (pasta de cima), opção **3** (só os extras). Ele abre o servidor com o
+  painel, abre o navegador e baixa um arquivo de 20 MB com RTT de 100 ms e 5% de perda.
 - **Na mão:**
 ```
 python servidor.py --painel                       # painel em http://localhost:8080
@@ -76,7 +79,7 @@ gastando 1 RTT em vez dos 2 de TCP + TLS (e 0 RTT em reconexões). Quanto maior 
 python cliente.py --rtt 400 get teste1MB.bin             # normal
 python cliente.py --rtt 400 --rapido get teste1MB.bin    # rápido
 ```
-Ou `EXECUTAR.cmd` (pasta de cima), opção **6**, que roda os dois e mostra a linha
+Ou `EXECUTAR.cmd` (pasta de cima), opção **3**, que roda os dois e mostra a linha
 "Conexão estabelecida em ... ms" de cada um. Senha errada no modo rápido continua dando "senha incorreta".
 
 ## Criptografia ponta a ponta, inspirada no QUIC (bônus)
@@ -96,7 +99,7 @@ Os 16 bytes da etiqueta cabem na MTU: 1400 + 16 + 17 + 28 = 1461 bytes.
 python cliente.py --cripto get teste80MB.bin
 python cliente.py --cripto put mensagem_secreta.txt     # mostra o começo do pacote original e cifrado
 ```
-Ou `EXECUTAR.cmd` (pasta de cima), opção **7**.
+Ou `EXECUTAR.cmd` (pasta de cima), opção **3**.
 O modo cifrado também junta login e pedido (1 ida e volta), como o modo rápido.
 
 ## Mini-CDN (dois servidores)
