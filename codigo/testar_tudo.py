@@ -178,7 +178,7 @@ if args.dois_pcs:
     ip_outro, papel = encontrar_o_outro_pc()
     if papel == "servidor":
         modo_servidor_parceiro(ip_outro)
-        sys.exit(0)
+        sys.exit(3)                          # 3 = este PC foi o servidor B (o EXECUTAR.cmd usa isso)
     print(f"\nConectado com {ip_outro}! ESTE computador vai rodar todos os testes.")
     args.cdn_remoto = f"{ip_outro}:5000"
 

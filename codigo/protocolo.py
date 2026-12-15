@@ -160,7 +160,12 @@ def pedir(rede, destino, pacote, resposta_esperada, tentativas=10, espera=1.0):
 # =====================================================================
 # 4) TRANSFERÊNCIA CONFIÁVEL - janela deslizante com Repetição Seletiva
 # =====================================================================
-def enviar_arquivo(rede, destino, dados, janela):
+# Números ao vivo de quem está enviando, lidos pelo painel web (painel.py).
+# A cada atualização é criado um dicionário novo, então o painel nunca lê um pela metade.
+painel_dados = {"estado": "esperando uma transferência"}
+
+
+def enviar_arquivo(rede, destino, dados, janela, cifra=None):
     """Envia 'dados' em pacotes de MSS bytes.
     - manda até 'janela' pacotes sem esperar confirmação;
     - cada pacote tem seu próprio cronômetro;
@@ -174,9 +179,31 @@ def enviar_arquivo(rede, destino, dados, janela):
     rto = 1.0                                      # timeout (começa em 1 s)
     novos = retransmissoes = 0
     inicio = ultima_verificacao = time.time()
+    historico, ultimo_painel, base_anterior = [], inicio, 0   # para o painel web
+
+    def atualizar_painel(estado):
+        nonlocal ultimo_painel, base_anterior
+        global painel_dados
+        agora = time.time()
+        intervalo = max(agora - ultimo_painel, 1e-6)
+        vazao = (base - base_anterior) * MSS * 8 / intervalo / 1e6       # Mbps neste instante
+        ultimo_painel, base_anterior = agora, base
+        historico.append([round(agora - inicio, 2), round(vazao, 2), round((rtt or 0) * 1000, 1)])
+        painel_dados = dict(
+            estado=estado, tempo_s=round(agora - inicio, 1), progresso=round(100 * base / total, 1),
+            rtt_ms=round((rtt or 0) * 1000, 1), rto_ms=round(rto * 1000, 1),
+            vazao_mbps=round(vazao, 2),
+            vazao_media_mbps=round(base * MSS * 8 / max(agora - inicio, 1e-6) / 1e6, 2),
+            perdas=len(reenviados),                              # pacotes diferentes dados como perdidos
+            retransmissoes=retransmissoes,
+            taxa_retransmissao=round(100 * retransmissoes / max(novos + retransmissoes, 1), 2),
+            janela=janela, no_ar=len(enviado_em),               # janela máxima e pacotes sem ACK agora
+            enviados=novos + retransmissoes, total=total, historico=historico[-300:])
 
     def mandar(seq):
         pedaco = dados[seq * MSS:(seq + 1) * MSS]
+        if cifra is not None:                      # extra: criptografia ponta a ponta (cripto.py)
+            pedaco = cifra.cifrar(seq, pedaco)
         rede.enviar(montar(DATA, seq, 0, janela, pedaco), destino)
         enviado_em[seq] = time.time()
 
@@ -213,6 +240,8 @@ def enviar_arquivo(rede, destino, dados, janela):
 
         # 4) reenvia os pacotes cujo cronômetro estourou
         agora = time.time()
+        if agora - ultimo_painel > 0.25:
+            atualizar_painel("enviando")
         if agora - ultima_verificacao > 0.01:
             ultima_verificacao = agora
             for seq in [s for s, t in enviado_em.items() if agora - t > rto]:
@@ -220,6 +249,7 @@ def enviar_arquivo(rede, destino, dados, janela):
                 reenviados.add(seq)
                 retransmissoes += 1
 
+    atualizar_painel("concluído")
     # 5) fim: avisa com FIN (levando as estatísticas) até receber FIM
     resumo = dict(novos=novos, retransmissoes=retransmissoes,
                   rtt_ms=(rtt or 0) * 1000, tempo_s=time.time() - inicio)
@@ -235,7 +265,7 @@ def enviar_arquivo(rede, destino, dados, janela):
     return resumo
 
 
-def receber_arquivo(rede, destino, tamanho):
+def receber_arquivo(rede, destino, tamanho, cifra=None):
     """Recebe um arquivo de 'tamanho' bytes.
     - guarda cada pacote na posição certa (mesmo fora de ordem);
     - responde cada DATA com um ACK;
@@ -258,9 +288,14 @@ def receber_arquivo(rede, destino, tamanho):
         ultimo_pacote = time.time()
 
         if p.tipo == DATA and p.seq < total:
+            dados = p.dados
+            if cifra is not None:                  # extra: criptografia ponta a ponta (cripto.py)
+                dados = cifra.decifrar(p.seq, dados)
+                if dados is None:                  # etiqueta não confere: descarta, sem ACK
+                    continue
             recebidos += 1
             if partes[p.seq] is None:
-                partes[p.seq] = p.dados
+                partes[p.seq] = dados
             while esperado < total and partes[esperado] is not None:
                 esperado += 1
             rede.enviar(montar(ACK, p.seq, esperado), destino)

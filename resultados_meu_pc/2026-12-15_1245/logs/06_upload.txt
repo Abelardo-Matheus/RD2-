@@ -1,0 +1,16 @@
+> python cliente.py --servidores 127.0.0.1:5100 put C:\Users\Matheus\Documents\GitHub\RD2-\resultados_meu_pc\2026-12-15_1245\arquivo_para_upload.bin
+
+Login feito.
+Enviando 'C:\Users\Matheus\Documents\GitHub\RD2-\resultados_meu_pc\2026-12-15_1245\arquivo_para_upload.bin' (3000000 bytes)...
+
+------------------- RESULTADO -------------------
+tamanho          : 3.0 MB
+tempo            : 0.14 s
+vazão            : 167.92 Mbps
+RTT medido       : 1.4 ms
+retransmissões   : 0 (pacotes novos: 2143)
+perda medida     : 0.00 %
+corrompidos      : 0 pacotes descartados pelo checksum
+SHA-256 original : d7177cf8ec4e21e2fefdea77c65ff8519d5ece4466bf5c6f2141e38bd2aad0cf
+SHA-256 recebido : conferido pelo servidor (veja a tela do servidor)
+-------------------------------------------------

@@ -2,3 +2,5 @@ arquivos/*.bin
 codigo/arquivos/*.bin
 codigo/downloads/
 __pycache__/
+codigo/mensagem_secreta.txt
+codigo/arquivos/mensagem_secreta.txt

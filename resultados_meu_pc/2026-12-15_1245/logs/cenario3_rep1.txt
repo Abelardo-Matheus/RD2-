@@ -1,0 +1,4 @@
+> python cliente.py --servidores 127.0.0.1:5100 --rtt 100 --perda 0.05 --cenario 3 --csv C:\Users\Matheus\Documents\GitHub\RD2-\resultados_meu_pc\2026-12-15_1245\resultados.csv get teste80MB.bin
+
+Login feito.
+Baixando 'teste80MB.bin' (80000000 bytes)...

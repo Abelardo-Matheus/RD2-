@@ -17,6 +17,7 @@ import socket
 import time
 
 from protocolo import *
+from cripto import Cifra, novo_nonce, prova_da_senha
 
 parser = argparse.ArgumentParser()
 parser.add_argument("comando", choices=["list", "get", "put"])
@@ -29,7 +30,15 @@ parser.add_argument("--perda", type=float, default=0, help="perda simulada (0.05
 parser.add_argument("--corromper", type=float, default=0, help="corrupção simulada (0.01 = 1%%)")
 parser.add_argument("--csv", default="", help="arquivo onde salvar os resultados")
 parser.add_argument("--cenario", default="")
+parser.add_argument("--rapido", action="store_true",
+                    help="estabelecimento rápido (QUIC): a senha vai junto com o pedido, sem o AUTH")
+parser.add_argument("--cripto", action="store_true",
+                    help="criptografia ponta a ponta (QUIC): dados cifrados e senha que não passa pela rede")
+parser.add_argument("--painel", action="store_true", help="abre o painel web (mostra o upload ao vivo)")
 args = parser.parse_args()
+if args.painel:
+    import painel
+    painel.iniciar()
 
 rede = Rede(criar_socket(), args.rtt / 2, args.perda, args.corromper)
 
@@ -105,24 +114,49 @@ try:
     servidor = escolher_servidor()
 
     # 1) login
-    pedir(rede, servidor, montar(AUTH, dados=args.senha.encode()), OK)
-    print("Login feito.")
+    inicio_conexao = time.time()
+    cifra = None
+    if args.cripto:      # QUIC: chave nova a cada conexão; a senha nunca viaja, só uma prova dela
+        nonce = novo_nonce()
+        cifra = Cifra(args.senha, nonce)
+        print("Modo cifrado: os dados vão cifrados e a senha não passa pela rede.")
+    elif args.rapido:    # QUIC: junta login e pedido na mesma mensagem (economiza 1 ida e volta)
+        print("Modo rápido: a senha vai junto com o pedido (sem a ida e volta do login).")
+    else:
+        # com RTT simulado, manda o RTT junto para o servidor atrasar a resposta também
+        login = em_json(dict(senha=args.senha, rtt=args.rtt)) if args.rtt else args.senha.encode()
+        pedir(rede, servidor, montar(AUTH, dados=login), OK)
+        print("Login feito.")
+    if args.cripto:
+        senha_junto = dict(cripto=dict(nonce=nonce.hex(), prova=prova_da_senha(args.senha, nonce)))
+    else:
+        senha_junto = dict(senha=args.senha) if args.rapido else {}
+
+    def mostrar_conexao():
+        idas = 1 if (args.rapido or args.cripto) else 2
+        print(f"Conexão estabelecida em {(time.time() - inicio_conexao) * 1000:.0f} ms "
+              f"({idas} ida{'s' if idas > 1 else ''} e volta{'s' if idas > 1 else ''}: "
+              f"{'pedido com a prova da senha' if args.cripto else 'pedido com senha' if args.rapido else 'login + pedido'})")
 
     # 2) lista
     if args.comando == "list":
-        resposta = pedir(rede, servidor, montar(LIST), OK)
+        resposta = pedir(rede, servidor, montar(LIST, dados=em_json(senha_junto) if senha_junto else b""), OK)
+        mostrar_conexao()
         for nome, tamanho in de_json(resposta.dados).items():
             print(f"  {nome:<30} {tamanho:>12} bytes")
 
     # 3) download
     elif args.comando == "get":
         pedido = dict(arquivo=args.arquivo, janela=args.janela, rtt=args.rtt,
-                      perda=args.perda, corromper=args.corromper)
+                      perda=args.perda, corromper=args.corromper, **senha_junto)
         resposta = pedir(rede, servidor, montar(GET, dados=em_json(pedido)), OK)
+        mostrar_conexao()
         info = de_json(resposta.dados)
+        if args.cripto and not info.get("cripto"):
+            raise RuntimeError("o servidor não confirmou a criptografia (atualize o servidor.py)")
         print(f"Baixando '{args.arquivo}' ({info['tamanho']} bytes)...")
         inicio = time.time()
-        dados, recebidos, resumo, fim = receber_arquivo(rede, servidor, info["tamanho"])
+        dados, recebidos, resumo, fim = receber_arquivo(rede, servidor, info["tamanho"], cifra)
         os.makedirs("downloads", exist_ok=True)
         with open(os.path.join("downloads", os.path.basename(args.arquivo)), "wb") as f:
             f.write(dados)
@@ -130,6 +164,9 @@ try:
         perda = 100 * (1 - recebidos / enviados) if enviados else 0
         mostrar_resultado(len(dados), fim - inicio, resumo, perda,
                           info["sha256"], hashlib.sha256(dados).hexdigest())
+        if cifra:
+            print(f"criptografia     : dados chegaram cifrados e foram decifrados "
+                  f"({cifra.rejeitados} pacotes com etiqueta inválida)")
 
     # 4) upload
     elif args.comando == "put":
@@ -137,16 +174,26 @@ try:
             dados = f.read()
         hash_original = hashlib.sha256(dados).hexdigest()
         pedido = dict(arquivo=os.path.basename(args.arquivo), tamanho=len(dados),
-                      sha256=hash_original, rtt=args.rtt, perda=args.perda)
+                      sha256=hash_original, rtt=args.rtt, perda=args.perda, **senha_junto)
         pedir(rede, servidor, montar(PUT, dados=em_json(pedido)), PRONTO)
+        mostrar_conexao()
         print(f"Enviando '{args.arquivo}' ({len(dados)} bytes)...")
-        resumo = enviar_arquivo(rede, servidor, dados, args.janela)
+        resumo = enviar_arquivo(rede, servidor, dados, args.janela, cifra)
         enviados = resumo["novos"] + resumo["retransmissoes"]
         mostrar_resultado(len(dados), resumo["tempo_s"], resumo,
                           100 * resumo["retransmissoes"] / enviados if enviados else 0,
                           hash_original, None)
+        if cifra:
+            print("criptografia     : dados enviados CIFRADOS (exemplo do primeiro pacote):")
+            cifra.mostrar_exemplo()
 
 except FileNotFoundError as erro:
     print(f"ERRO: arquivo local não encontrado: {erro.filename}")
 except (TimeoutError, RuntimeError) as erro:
     print(f"ERRO: {erro}")
+
+if args.painel:
+    try:
+        input("\nPainel web em http://localhost:8080 - aperte ENTER para fechar.")
+    except EOFError:
+        pass

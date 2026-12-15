@@ -26,7 +26,9 @@ This work presents a reliable file transfer protocol built on top of UDP, inspir
 timers and SHA-256 integrity checking. Experiments with an 80 MB file in four scenarios show throughput
 falling from 27,5 Mbps (RTT 25 ms, no loss) to 2,0 Mbps (RTT 400 ms, 5\% loss). In a mini-CDN with
 two computers, the client picked the closest server by RTT and downloaded the file 2,2 times faster
-than from the distant one.
+than from the distant one. As extra features, we built a live web dashboard and two QUIC-inspired features: a fast connection
+setup that halves the connection time (1 RTT instead of 2) and end-to-end encryption with per-session keys
+and authenticated packets.
 \end{abstract}
 
 \begin{resumo}
@@ -35,7 +37,10 @@ O protocolo usa um cabeçalho de 17 bytes com CRC32, autenticação por senha, j
 Seletiva e um temporizador por pacote, além de verificação de integridade com SHA-256. Experimentos com um
 arquivo de 80 MB em quatro cenários mostram a vazão caindo de 27,5 Mbps (RTT de 25 ms, sem perda) para
 2,0 Mbps (RTT de 400 ms, 5\% de perda). Num mini-CDN com dois computadores, o cliente escolheu o servidor
-mais próximo pelo RTT e baixou o arquivo 2,2 vezes mais rápido do que pelo servidor distante.
+mais próximo pelo RTT e baixou o arquivo 2,2 vezes mais rápido do que pelo servidor distante. Como funcionalidades extras, foram
+implementados um painel web ao vivo e duas funcionalidades inspiradas no QUIC: um estabelecimento rápido de
+conexão, que reduz o tempo de conexão pela metade (1 RTT em vez de 2), e criptografia ponta a ponta, com
+chave por sessão e pacotes autenticados.
 \end{resumo}
 
 \section{Introdução}
@@ -75,12 +80,12 @@ hash. A Figura~\ref{fig:fluxo} mostra um download completo.
 \node[font=\footnotesize\bfseries\sffamily] at (7,-1) {Servidor};
 \draw[thick,gray] (0,-0.4) -- (0,11.6);
 \draw[thick,gray] (7,-0.4) -- (7,11.6);
-\foreach \y/\t/\d in {0/{AUTH ``senha''}/r, 1/{OK}/l, 2.2/{LIST}/r, 3.2/{OK + lista de arquivos}/l,
-  4.4/{GET \{arquivo\}}/r, 5.4/{OK \{tamanho, SHA-256\}}/l, 6.4/{PRONTO}/r,
-  7.6/{DATA seq = 0, 1, 2, \ldots{} (até W sem esperar)}/l, 8.6/{ACK seq, ack}/r,
-  9.8/{FIN \{estatísticas\}}/l, 10.8/{FIM}/r}{
-  \ifx\d r \draw[->] (0,\y) -- node[above=-1pt]{\t} (7,\y+0.5);
-  \else \draw[->] (7,\y) -- node[above=-1pt]{\t} (0,\y+0.5); \fi }
+\foreach \y/\t in {0/{AUTH ``senha''}, 2.2/{LIST}, 4.4/{GET \{arquivo\}}, 6.4/{PRONTO},
+  8.6/{ACK seq, ack}, 10.8/{FIM}}
+  \draw[->] (0,\y) -- node[above=-1pt]{\t} (7,\y+0.5);
+\foreach \y/\t in {1/{OK}, 3.2/{OK + lista de arquivos}, 5.4/{OK \{tamanho, SHA-256\}},
+  7.6/{DATA seq = 0, 1, 2, \ldots{} (até W sem esperar)}, 9.8/{FIN \{estatísticas\}}}
+  \draw[->] (7,\y) -- node[above=-1pt]{\t} (0,\y+0.5);
 \end{tikzpicture}
 \caption{Mensagens trocadas em um download. No upload (PUT) os papéis se invertem: o servidor
 responde PRONTO e o cliente envia os DATA.}\label{fig:fluxo}
@@ -332,6 +337,90 @@ As figuras mostram as três evidências pedidas: ACKs seletivos e cumulativos (F
 detecção de perda por timeout e retransmissão (Figura~\ref{fig:ws2}) e o processo de seleção do
 servidor por RTT (Figura~\ref{fig:ws3}).
 
+\section{Funcionalidades extras}
+
+\subsection{Painel web (\emph{dashboard})}
+O painel mostra ao vivo, no navegador, os números de quem está \textbf{enviando} o arquivo: RTT medido,
+vazão (instantânea e média), perdas detectadas, retransmissões e a janela atual (pacotes no ar sem ACK
+em relação à janela máxima), além de um gráfico de vazão e RTT ao longo do tempo (Figura~\ref{fig:painel}).
+O painel fica do lado do transmissor porque é ele que conhece o RTT, os timeouts e o estado da janela; no
+download, o transmissor é o servidor (\texttt{python servidor.py -{}-painel}).
+
+A implementação usa apenas a biblioteca padrão do Python. Durante o envio, a função \texttt{enviar\_arquivo}
+grava os números num dicionário a cada 0,25~s; o módulo \texttt{painel.py} abre um servidor HTTP em
+\texttt{http://localhost:8080}, que entrega a página e, no endereço \texttt{/dados}, os números em JSON. A
+página pede \texttt{/dados} a cada meio segundo e redesenha os valores. A lógica do protocolo não foi
+alterada.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{figuras/painel.png}
+\caption{Painel web durante um download de 20~MB com RTT de 100~ms e 5\% de perda. A vazão oscila porque,
+a cada perda, a base da janela fica parada até o timeout ($\approx 2\times$ RTT) e depois avança de uma vez.}
+\label{fig:painel}
+\end{figure}
+
+\subsection{Estabelecimento rápido de conexão (inspirado no QUIC)}
+No modo normal, o cliente gasta duas idas e voltas antes do início da transferência: \texttt{AUTH} (senha)
+$\rightarrow$ \texttt{OK} e, depois, \texttt{GET} $\rightarrow$ \texttt{OK}. Com a opção \texttt{-{}-rapido}, a
+senha vai \textbf{dentro do próprio pedido} (\texttt{GET}, \texttt{PUT} ou \texttt{LIST}), e o servidor
+faz a autenticação e responde ao pedido na mesma troca: uma única ida e volta.
+
+\textbf{Justificativa técnica.} O tempo de estabelecimento é dominado pelo RTT, não pela banda: cada ida e
+volta a mais custa um RTT inteiro antes do primeiro byte útil. O TCP com TLS~1.3 gasta 2~RTTs (um para o
+\emph{handshake} do TCP e outro para o do TLS); o QUIC junta os dois num só e gasta 1~RTT, ou 0~RTT numa
+reconexão \cite{rfc9000}. Da mesma forma, juntamos login e pedido numa única mensagem. A Tabela~\ref{tab:rapido}
+mostra que o tempo de conexão cai pela metade; o ganho absoluto cresce com o RTT e é maior justamente em
+enlaces longos, como o do cenário~4 (satélite).
+
+\begin{table}[!htbp]
+\centering
+\caption{Tempo para estabelecer a conexão (login + pedido) com RTT simulado.}\label{tab:rapido}
+\small
+\begin{tabular}{ccc}
+\toprule
+RTT simulado & Normal (2 idas e voltas) & Rápido (1 ida e volta)\\
+\midrule
+100 ms & 203 ms & 102 ms\\
+400 ms & 802 ms & 401 ms\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Não chegamos ao 0-RTT (enviar dados já no primeiro pacote): o receptor precisa conhecer o tamanho e o hash do
+arquivo antes de receber os dados, e se a resposta do servidor se perdesse, os dados chegariam a um cliente
+que ainda não estava pronto. Por isso a mensagem \texttt{PRONTO} foi mantida. A senha errada continua sendo
+recusada (\emph{``senha incorreta''}), e o modo normal continua funcionando para compatibilidade. Como no modo
+normal, a senha não é criptografada; a Seção~\ref{sec:cripto} resolve isso.
+
+\subsection{Criptografia ponta a ponta (inspirada no QUIC)}\label{sec:cripto}
+No QUIC, todo pacote é cifrado e autenticado com as chaves negociadas pelo TLS~1.3 (cifras AEAD, como
+AES-GCM ou ChaCha20-Poly1305) \cite{rfc9000}. Com a opção \texttt{-{}-cripto} do cliente, nosso protocolo
+faz o mesmo com os dados do arquivo, usando só a biblioteca padrão do Python (módulo \texttt{cripto.py}):
+\begin{itemize}
+\item \textbf{A senha não passa pela rede.} O cliente sorteia um número aleatório de 16 bytes (\emph{nonce})
+  e envia, junto com o pedido, só uma prova de que conhece a senha: $\textrm{HMAC-SHA256}(\mathit{senha},
+  \mathit{nonce})$. O servidor calcula o mesmo valor e compara.
+\item \textbf{Chave nova a cada conexão.} Os dois lados derivam a chave da sessão a partir da senha e do
+  nonce. Como o nonce muda a cada conexão, a chave também muda.
+\item \textbf{Confidencialidade.} O conteúdo de cada pacote DATA é combinado (XOR) com um fluxo
+  pseudoaleatório $\textrm{SHAKE-256}(\mathit{chave} \,\|\, \mathit{seq})$. Uma retransmissão
+  gera exatamente o mesmo texto cifrado, então nada vaza ao reenviar.
+\item \textbf{Integridade e autenticidade.} Cada pacote leva no fim uma etiqueta de 16 bytes,
+  $\textrm{HMAC-SHA256}(\mathit{chave}, \mathit{seq} \,\|\, \mathit{cifrado})$. Ao contrário do CRC32,
+  que só detecta erros acidentais, a etiqueta não pode ser recalculada por quem não tem a chave: um pacote
+  alterado de propósito é descartado sem ACK, como um pacote corrompido.
+\end{itemize}
+Com a etiqueta, o pacote passa a ter $1400 + 16 + 17 + 28 = 1461$ bytes e continua abaixo da MTU. Nos
+testes, um download de 2~MB com RTT de 100~ms e 5\% de perda chegou íntegro, e senha errada, pacote alterado,
+número de sequência trocado e chave errada foram todos rejeitados. O custo foi de cerca de 17~$\mu$s por
+pacote (cifrar e decifrar), e a vazão de um download de 20~MB caiu cerca de 3\%. No upload de um
+texto, o início do primeiro pacote passou de \texttt{"Esta e uma mensa"} para bytes sem sentido
+(\texttt{\textbackslash x12WH\textbackslash xee<\textbackslash xc1\ldots}).
+Em produção, o recomendado é usar uma cifra AEAD padronizada (AES-GCM) e uma troca de chaves como a do
+TLS~1.3, que também protege contra quem já conhece a senha; a ideia (cifrar e autenticar cada pacote com
+uma chave de sessão) é a mesma.
+
 \section{Verificação dos requisitos}
 Todos os testes foram executados automaticamente pelo script \texttt{testar\_tudo.py}, iniciado por dois
 cliques no arquivo \texttt{EXECUTAR.cmd} em cada computador. Os dois computadores se encontram sozinhos na
@@ -359,6 +448,9 @@ Janela deslizante & OK & 129 vezes mais rápida que o \emph{stop-and-wait} com R
 Mini-CDN em 2 computadores & OK & outro PC escolhido (6,4 contra 62,4~ms); download 2,2 vezes mais rápido\\
 Capturas do Wireshark & OK & 4 arquivos \texttt{.pcapng}; 3.652 pacotes na captura completa (Figuras~\ref{fig:ws1}--\ref{fig:ws3})\\
 Gráficos & OK & Figuras~\ref{fig:cen}, \ref{fig:jan} e~\ref{fig:cdn}\\
+Extra: painel web & OK & RTT, vazão, perdas, retransmissões e janela ao vivo (Figura~\ref{fig:painel})\\
+Extra: conexão rápida (QUIC) & OK & conexão em 1 RTT: 401 contra 802~ms com RTT de 400~ms (Tabela~\ref{tab:rapido})\\
+Extra: criptografia (QUIC) & OK & dados cifrados e autenticados; senha errada e pacote alterado rejeitados (Seção~\ref{sec:cripto})\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -375,7 +467,8 @@ Gráficos & OK & Figuras~\ref{fig:cen}, \ref{fig:jan} e~\ref{fig:cdn}\\
   observadas.
 \item A recuperação de perdas depende só do timeout. A retransmissão rápida (após ACKs repetidos)
   ajudaria nos cenários C3 e C4.
-\item A senha viaja em texto puro, e o servidor atende um pedido por vez.
+\item No modo normal a senha viaja em texto puro (o modo \texttt{-{}-cripto} resolve isso), e o servidor
+  atende um pedido por vez.
 \end{itemize}
 
 \section{Conclusão}
@@ -384,6 +477,9 @@ execuções, inclusive com 5\% de perda e com pacotes corrompidos de propósito.
 a vazão é limitada pela janela e pelo RTT ($W\cdot\mathit{MSS}/\mathit{RTT}$), que perdas pesam mais quando o
 RTT é alto e que janelas grandes criam filas que aumentam o atraso. O mini-CDN com dois computadores mostrou
 na prática a principal motivação das CDNs: servir o conteúdo a partir do servidor mais próximo do usuário.
+As funcionalidades extras tornaram o comportamento do protocolo visível em tempo real (painel web) e, seguindo
+a ideia do QUIC, reduziram o tempo de conexão pela metade ao juntar autenticação e pedido numa só mensagem e passaram a
+proteger os dados com criptografia ponta a ponta.
 
 \begin{thebibliography}{9}
 \bibitem{kurose} Kurose, J. F. e Ross, K. W. (2021). \emph{Redes de Computadores e a Internet: uma abordagem top-down}. 8ª ed. Pearson.
@@ -418,9 +514,9 @@ Cenário & Repetição & Tempo (s) & Vazão (Mbps) & RTT med. (ms) & Retransm. &
 
 \section*{Apêndice B -- Como reproduzir}
 \begin{itemize}
-\item \texttt{EXECUTAR.cmd} (nos dois computadores): todos os testes, cerca de 30~min.
-\item \texttt{EXECUTAR\_SO\_CDN\_E\_GRAFICOS.cmd}: refaz só o mini-CDN e os gráficos.
-\item \texttt{EXECUTAR\_CAPTURAR\_E\_ABRIR\_WIRESHARK.cmd}: grava as capturas e abre o Wireshark.
+\item \texttt{EXECUTAR.cmd}: um menu com todas as opções. Opção 1: tudo (testes do enunciado nos dois
+  computadores, cerca de 30~min, e depois os três extras); 2: só os testes; 3: só o mini-CDN e os gráficos;
+  4: capturas e Wireshark; 5, 6 e 7: painel web, conexão rápida e criptografia; 8: os três extras.
 \item Uso manual: \texttt{python servidor.py} e \texttt{python cliente.py list | get | put} (ver \texttt{README.md}).
 \end{itemize}
 \end{document}
