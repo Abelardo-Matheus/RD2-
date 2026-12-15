@@ -13,6 +13,7 @@ retransmissão por timeout, conferência por SHA-256 e mini-CDN (o cliente escol
 | `resultados_meu_pc/2026-12-14_2056/` | resultados dos testes: [RESUMO_DOS_TESTES.md](resultados_meu_pc/2026-12-14_2056/RESUMO_DOS_TESTES.md), CSVs, gráficos e capturas `.pcapng` |
 | `capturas/rc2_dissector.lua` | plugin do Wireshark que mostra os campos do cabeçalho |
 | `EXECUTAR.cmd` | **os testes:** menu com os testes do enunciado e os 3 extras, explicando cada passo |
+| `EXECUTAR_UM_PC.cmd` | tudo em **um computador só** (os dois servidores no mesmo PC): testes rápidos, completos ou só os extras |
 | `GRAFICOS_E_WIRESHARK.cmd` | gera os gráficos dos últimos resultados e grava as capturas / abre o Wireshark |
 
 ## Como rodar
@@ -25,6 +26,9 @@ Dois cliques no **`EXECUTAR.cmd`** abre este menu (cada passo mostra o que faz, 
 | 1 | testes do enunciado nos dois PCs e, no fim, os 3 extras |
 | 2 | só os testes do enunciado (abrir nos dois PCs; o primeiro aberto vira o servidor B) |
 | 3 | só os 3 extras: painel web, conexão rápida e criptografia (1 PC, uns 2 minutos) |
+
+Sem o segundo computador (ou numa rede que bloqueia a comunicação entre eles), use o **`EXECUTAR_UM_PC.cmd`**:
+[1] testes rápidos (20 MB, 1 repetição) + extras, [2] testes completos (80 MB, 3 repetições), [3] só os extras.
 
 Depois, dois cliques no **`GRAFICOS_E_WIRESHARK.cmd`**: [1] gera os gráficos da última pasta de resultados,
 [2] grava as capturas e abre o Wireshark, [3] os dois.

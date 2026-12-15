@@ -6,7 +6,8 @@ RTT, vazão (throughput), perdas, retransmissões e a janela atual.
 
 Como funciona (só biblioteca padrão do Python, nada para instalar):
   - o protocolo.py atualiza o dicionário 'painel_dados' a cada 0,25 s durante o envio;
-  - este arquivo abre um servidor HTTP pequeno em http://localhost:8080:
+  - este arquivo abre um servidor HTTP pequeno em http://127.0.0.1:8080 (ou 8081... se estiver ocupada)
+    e abre o navegador sozinho:
       /       -> a página (HTML + JavaScript)
       /dados  -> os números atuais em JSON
   - a página pede /dados a cada meio segundo e redesenha os números e o gráfico.
@@ -16,6 +17,7 @@ Uso: python servidor.py --painel      (mostra os downloads que o servidor envia)
 """
 import json
 import threading
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import protocolo
@@ -113,8 +115,24 @@ class Atendente(BaseHTTPRequestHandler):
         pass
 
 
-def iniciar(porta=PORTA_PAINEL):
-    """Abre o painel numa thread separada (o programa continua normalmente)."""
-    servidor = ThreadingHTTPServer(("127.0.0.1", porta), Atendente)
+def iniciar(porta=PORTA_PAINEL, abrir_navegador=True):
+    """Abre o painel numa thread separada (o programa continua normalmente).
+    Se a porta 8080 estiver ocupada por outro programa, tenta 8081, 8082... Abre o navegador sozinho."""
+    for tentativa in range(porta, porta + 10):
+        try:
+            servidor = ThreadingHTTPServer(("127.0.0.1", tentativa), Atendente)
+            break
+        except OSError:
+            print(f"  (porta {tentativa} ocupada por outro programa, tentando a próxima)")
+    else:
+        print("Não consegui abrir o painel web: as portas 8080 a 8089 estão ocupadas.")
+        return None
     threading.Thread(target=servidor.serve_forever, daemon=True).start()
-    print(f"Painel web aberto: http://localhost:{porta}")
+    endereco = f"http://127.0.0.1:{tentativa}"
+    print(f"Painel web aberto: {endereco}")
+    if abrir_navegador:
+        try:
+            webbrowser.open(endereco)
+        except Exception:
+            pass
+    return endereco

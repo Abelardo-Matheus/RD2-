@@ -9,6 +9,11 @@ python --version >nul 2>&1 || set PY=py
   pause
   exit /b 1
 )
+:: usado pelo EXECUTAR_UM_PC.cmd para rodar so os extras
+if /i "%~1"=="extras" (
+  call :extras
+  exit /b
+)
 
 :menu
 cls
@@ -23,11 +28,14 @@ echo ==================================================================
 echo  Opcoes 1 e 2: abra este arquivo nos DOIS computadores, na mesma
 echo  rede, e escolha a mesma opcao. O PRIMEIRO aberto vira o servidor B;
 echo  o SEGUNDO roda os testes. Se o Windows perguntar, PERMITA no firewall.
+echo  Um computador so: use o EXECUTAR_UM_PC.cmd.
 echo  Graficos e Wireshark: use o GRAFICOS_E_WIRESHARK.cmd depois.
 echo ==================================================================
 choice /c 1230 /n /m "Escolha uma opcao: "
 set OP=%errorlevel%
 if %OP%==4 exit /b 0
+set IPOUTRO=
+if %OP% LEQ 2 call :pedir_ip
 echo.
 echo  PASSO A PASSO: cada passo mostra o que faz, o comando e a saida.
 choice /c SN /n /m "Esperar ENTER antes de cada passo? (S = sim, N = rodar direto) "
@@ -36,6 +44,14 @@ if %OP%==1 goto tudo
 if %OP%==2 call :testes & goto fim
 if %OP%==3 call :extras & goto fim
 goto menu
+
+:pedir_ip
+echo.
+%PY% -c "import socket;s=socket.socket(2,2);s.connect(('8.8.8.8',80));print('  IP deste computador:',s.getsockname()[0])" 2>nul
+echo  Os PCs se acham sozinhos por broadcast. Se a rede bloquear (ex.: Wi-Fi da
+echo  faculdade), digite aqui o IP do OUTRO computador (so em um dos dois PCs).
+set /p IPOUTRO="IP do outro computador (ENTER = procurar sozinho): "
+exit /b
 
 :tudo
 call :testes
@@ -49,9 +65,10 @@ goto fim
 
 :: ---------------------------------------------------------------- testes do enunciado
 :testes
-%PY% testar_tudo.py --dois-pcs --sem-capturas --sem-graficos %PAUSA%
+%PY% testar_tudo.py --dois-pcs --sem-capturas --sem-graficos %PAUSA% %IPOUTRO%
 set RESULTADO=%errorlevel%
 exit /b
+
 
 :: ---------------------------------------------------------------- extras
 :passo
@@ -71,18 +88,38 @@ echo.
 echo ======================================================================
 echo   EXTRAS (BONUS): painel web, conexao rapida e criptografia
 echo ======================================================================
-call :passo "Preparar os extras" "cria os arquivos de teste que faltarem e abre um servidor na porta 5050 com o painel web ligado, em outra janela."
+call :passo "Preparar os extras" "cria os arquivos de teste que faltarem, acha uma porta UDP livre (5050 ou seguinte) e abre nela um servidor com o painel web ligado, em outra janela."
 if not exist arquivos mkdir arquivos
 if not exist arquivos\teste2MB.bin %PY% -c "import random; open('arquivos/teste2MB.bin', 'wb').write(random.Random(2000000).randbytes(2000000))"
 if not exist arquivos\teste20MB.bin %PY% -c "import random; open('arquivos/teste20MB.bin', 'wb').write(random.Random(20000000).randbytes(20000000))"
 if not exist mensagem_secreta.txt %PY% -c "open('mensagem_secreta.txt', 'w').write('Esta e uma mensagem secreta do TP de Redes II. ' * 4000)"
-start "Servidor dos extras" %PY% servidor.py --porta 5050 --painel
-timeout /t 2 >nul
-set SERV=--servidores 127.0.0.1:5050
-
-call :passo "Extra 1: painel web" "abre http://localhost:8080 no navegador e baixa 20 MB com RTT de 100 ms e 5 por cento de perda. O painel mostra ao vivo RTT, vazao, perdas, retransmissoes e a janela atual de quem envia (o servidor)."
-start "" http://localhost:8080
+taskkill /fi "WINDOWTITLE eq Servidor dos extras*" /t /f >nul 2>&1
+timeout /t 1 >nul
+set PORTA=5050
+:achar_porta
+%PY% -c "import socket; socket.socket(2, 2).bind(('0.0.0.0', %PORTA%))" >nul 2>&1
+if not errorlevel 1 goto porta_livre
+echo  (porta UDP %PORTA% ocupada por outro programa, tentando a proxima)
+set /a PORTA+=10
+if %PORTA% LEQ 5150 goto achar_porta
+echo  ERRO: nao achei porta UDP livre entre 5050 e 5150.
+exit /b 1
+:porta_livre
+start "Servidor dos extras" cmd /k %PY% servidor.py --porta %PORTA% --painel
 timeout /t 3 >nul
+set SERV=--servidores 127.0.0.1:%PORTA%
+echo  Conferindo se o servidor dos extras respondeu (porta UDP %PORTA%)...
+%PY% cliente.py %SERV% list >nul 2>&1
+if errorlevel 1 (
+  echo.
+  echo  ERRO: o servidor dos extras nao respondeu na porta %PORTA%.
+  echo  Olhe a janela "Servidor dos extras": ela mostra o motivo.
+  echo  Se ela nao existir, feche outras janelas do EXECUTAR e tente de novo.
+  exit /b 1
+)
+echo  Servidor respondeu. O painel abre sozinho no navegador.
+
+call :passo "Extra 1: painel web" "o painel abre sozinho no navegador (http://127.0.0.1:8080) e o cliente baixa 20 MB com RTT de 100 ms e 5 por cento de perda. O painel mostra ao vivo RTT, vazao, perdas, retransmissoes e a janela atual de quem envia (o servidor)."
 echo   ^> python cliente.py %SERV% --rtt 100 --perda 0.05 get teste20MB.bin
 %PY% cliente.py %SERV% --rtt 100 --perda 0.05 get teste20MB.bin
 echo.

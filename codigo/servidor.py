@@ -8,6 +8,7 @@ servidor.py - Servidor de arquivos sobre UDP.
 import argparse
 import hashlib
 import os
+import sys
 
 from protocolo import *
 from cripto import Cifra, prova_confere
@@ -20,12 +21,16 @@ parser.add_argument("--atraso", type=float, default=0,
                     help="atraso extra (ms) em tudo que o servidor envia: simula distância")
 parser.add_argument("--painel", action="store_true", help="abre o painel web (http://localhost:8080)")
 args = parser.parse_args()
-if args.painel:
-    import painel
-    painel.iniciar()
 os.makedirs(args.pasta, exist_ok=True)
 
-rede = Rede(criar_socket(args.porta), args.atraso)
+try:
+    rede = Rede(criar_socket(args.porta), args.atraso)
+except OSError:
+    sys.exit(f"ERRO: a porta UDP {args.porta} já está em uso (outro servidor aberto?).\n"
+             f"Feche a outra janela do servidor ou use outra porta: python servidor.py --porta 5001")
+if args.painel:                 # o painel só abre depois que o servidor conseguiu a porta
+    import painel
+    painel.iniciar()
 logados = set()                 # endereços (IP, porta) que já fizeram login
 print(f"Servidor na porta UDP {args.porta}, compartilhando a pasta '{args.pasta}'")
 

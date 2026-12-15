@@ -1,0 +1,4 @@
+Servidor na porta UDP 5101, compartilhando a pasta 'arquivos'
+('127.0.0.1', 60575) fez login
+('127.0.0.1', 60575) pediu download de 'teste20MB.bin'
+  enviado: teste20MB.bin | 4.33 s | retransmissões: 0 | RTT: 66.9 ms

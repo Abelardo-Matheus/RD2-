@@ -1,0 +1,5 @@
+cenario,rtt_ms,perda,janela,operacao,bytes,tempo_s,vazao_mbps,rtt_medido_ms,novos,retransmissoes,perda_medida_pct,integridade_ok
+1,25.0,0.0,256,get,20000000,1.878,85.213,30.33,14286,0,0.000,True
+2,100.0,0.0,256,get,20000000,6.394,25.024,107.20,14286,0,0.000,True
+3,100.0,0.05,256,get,20000000,20.645,7.750,101.56,14286,1337,4.890,True
+4,400.0,0.05,256,get,20000000,77.841,2.055,406.13,14286,1343,4.863,True

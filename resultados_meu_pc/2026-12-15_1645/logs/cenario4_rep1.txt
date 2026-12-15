@@ -1,0 +1,18 @@
+> python cliente.py --servidores 127.0.0.1:5100 --rtt 400 --perda 0.05 --cenario 4 --csv C:\Users\Matheus\Documents\GitHub\RD2-\resultados_meu_pc\2026-12-15_1645\resultados.csv get teste20MB.bin
+
+Login feito.
+Conexão estabelecida em 822 ms (2 idas e voltas: login + pedido)
+Baixando 'teste20MB.bin' (20000000 bytes)...
+
+------------------- RESULTADO -------------------
+tamanho          : 20.0 MB
+tempo            : 77.84 s
+vazão            : 2.06 Mbps
+RTT medido       : 406.1 ms
+retransmissões   : 1343 (pacotes novos: 14286)
+perda medida     : 4.86 %
+corrompidos      : 0 pacotes descartados pelo checksum
+SHA-256 original : 2df68bc8c465e53cf915f8c18544c3ccb74f7a3d0f418a5e0a1434b9e28fc287
+SHA-256 recebido : 2df68bc8c465e53cf915f8c18544c3ccb74f7a3d0f418a5e0a1434b9e28fc287
+integridade      : OK
+-------------------------------------------------

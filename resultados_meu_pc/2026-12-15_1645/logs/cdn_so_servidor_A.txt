@@ -1,0 +1,18 @@
+> python cliente.py --servidores 127.0.0.1:5100 get teste20MB.bin
+
+Login feito.
+Conexão estabelecida em 16 ms (2 idas e voltas: login + pedido)
+Baixando 'teste20MB.bin' (20000000 bytes)...
+
+------------------- RESULTADO -------------------
+tamanho          : 20.0 MB
+tempo            : 0.88 s
+vazão            : 182.46 Mbps
+RTT medido       : 2.1 ms
+retransmissões   : 0 (pacotes novos: 14286)
+perda medida     : 0.00 %
+corrompidos      : 0 pacotes descartados pelo checksum
+SHA-256 original : 2df68bc8c465e53cf915f8c18544c3ccb74f7a3d0f418a5e0a1434b9e28fc287
+SHA-256 recebido : 2df68bc8c465e53cf915f8c18544c3ccb74f7a3d0f418a5e0a1434b9e28fc287
+integridade      : OK
+-------------------------------------------------

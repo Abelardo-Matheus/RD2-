@@ -21,6 +21,8 @@ Integrantes: Matheus Abelardo Trevenzole Araújo (19.02.8108, matheus.trevenzoli
 - **Com dois computadores:** dê dois cliques no `EXECUTAR.cmd` (pasta de cima) nos dois PCs, conectados à mesma
   rede, e escolha a opção **1** (testes + extras) ou **2** (só os testes) nos dois. O primeiro aberto vira o
   servidor B; o segundo roda todos os testes, explicando cada passo. Os resultados ficam em `resultados_meu_pc/`.
+- **Um computador só:** dois cliques no `EXECUTAR_UM_PC.cmd` (pasta de cima): os servidores A e B rodam no
+  mesmo PC (o B com +60 ms). Opção 1: testes rápidos (20 MB) + extras; 2: testes completos; 3: só os extras.
 - **Gráficos e Wireshark:** depois, dois cliques no `GRAFICOS_E_WIRESHARK.cmd` (pasta de cima). Ele gera os
   gráficos da última pasta de resultados (`python testar_tudo.py --so-graficos`) e/ou grava as capturas e abre o
   Wireshark (`python testar_tudo.py --so-capturas --abrir-wireshark`).

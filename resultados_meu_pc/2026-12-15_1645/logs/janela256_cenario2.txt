@@ -1,0 +1,18 @@
+> python cliente.py --servidores 127.0.0.1:5100 --rtt 100 --janela 256 --cenario 2 --csv C:\Users\Matheus\Documents\GitHub\RD2-\resultados_meu_pc\2026-12-15_1645\resultados_janela.csv get teste1MB.bin
+
+Login feito.
+Conexão estabelecida em 206 ms (2 idas e voltas: login + pedido)
+Baixando 'teste1MB.bin' (1000000 bytes)...
+
+------------------- RESULTADO -------------------
+tamanho          : 1.0 MB
+tempo            : 0.43 s
+vazão            : 18.47 Mbps
+RTT medido       : 103.9 ms
+retransmissões   : 0 (pacotes novos: 715)
+perda medida     : 0.00 %
+corrompidos      : 0 pacotes descartados pelo checksum
+SHA-256 original : 108b177386eeed3c6754ab7a4962b178d3ba868c1bd3e9dd4a2957408432dab4
+SHA-256 recebido : 108b177386eeed3c6754ab7a4962b178d3ba868c1bd3e9dd4a2957408432dab4
+integridade      : OK
+-------------------------------------------------

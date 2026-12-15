@@ -136,7 +136,8 @@ def encontrar_o_outro_pc():
             return ip, ("testador" if ultimo else "servidor")
         if time.time() - ultimo_aviso > 20:
             ultimo_aviso = time.time()
-            print(f"  ainda procurando... Se não conectar, rode no outro PC:  EXECUTAR.cmd {meu_ip()}")
+            print(f"  ainda procurando... A rede pode estar bloqueando o broadcast: feche e abra o\n"
+                  f"  EXECUTAR.cmd no OUTRO PC e digite lá o IP deste computador: {meu_ip()}")
 
 
 def avisar_fim(ip):

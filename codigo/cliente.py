@@ -36,9 +36,10 @@ parser.add_argument("--cripto", action="store_true",
                     help="criptografia ponta a ponta (QUIC): dados cifrados e senha que não passa pela rede")
 parser.add_argument("--painel", action="store_true", help="abre o painel web (mostra o upload ao vivo)")
 args = parser.parse_args()
+endereco_painel = None
 if args.painel:
     import painel
-    painel.iniciar()
+    endereco_painel = painel.iniciar()
 
 rede = Rede(criar_socket(), args.rtt / 2, args.perda, args.corromper)
 
@@ -194,6 +195,6 @@ except (TimeoutError, RuntimeError) as erro:
 
 if args.painel:
     try:
-        input("\nPainel web em http://localhost:8080 - aperte ENTER para fechar.")
+        input(f"\nPainel web em {endereco_painel} - aperte ENTER para fechar.")
     except EOFError:
         pass

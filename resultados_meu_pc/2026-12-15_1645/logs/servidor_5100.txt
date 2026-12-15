@@ -1,0 +1,62 @@
+Servidor na porta UDP 5100, compartilhando a pasta 'arquivos'
+('127.0.0.1', 58471) fez login
+('127.0.0.1', 51811) errou a senha
+('127.0.0.1', 49431) fez login
+('127.0.0.1', 49431) pediu download de 'naoexiste.bin'
+  ERRO: arquivo 'naoexiste.bin' não existe
+('127.0.0.1', 50231) fez login
+('127.0.0.1', 50231) pediu download de 'teste2MB.bin'
+  enviado: teste2MB.bin | 0.10 s | retransmissões: 0 | RTT: 1.4 ms
+('127.0.0.1', 56982) fez login
+('127.0.0.1', 56982) vai enviar 'arquivo_para_upload.bin'
+  SHA-256 original: 38a45ee543a8d7d6b821587cf4f72634d48f3da39325eb396810d9504bb40926
+  SHA-256 recebido: 38a45ee543a8d7d6b821587cf4f72634d48f3da39325eb396810d9504bb40926
+  recebido e salvo: arquivo_para_upload.bin (integridade OK)
+('127.0.0.1', 59153) fez login
+('127.0.0.1', 59153) pediu download de 'teste2MB.bin'
+  enviado: teste2MB.bin | 0.39 s | retransmissões: 62 | RTT: 1.0 ms
+('127.0.0.1', 54414) fez login
+('127.0.0.1', 54414) pediu download de 'teste2MB.bin'
+  enviado: teste2MB.bin | 2.39 s | retransmissões: 153 | RTT: 101.9 ms
+('127.0.0.1', 62093) fez login
+('127.0.0.1', 62093) pediu download de 'teste20MB.bin'
+  enviado: teste20MB.bin | 1.85 s | retransmissões: 0 | RTT: 30.3 ms
+('127.0.0.1', 50400) fez login
+('127.0.0.1', 50400) pediu download de 'teste20MB.bin'
+  enviado: teste20MB.bin | 6.29 s | retransmissões: 0 | RTT: 107.2 ms
+('127.0.0.1', 52403) fez login
+('127.0.0.1', 52403) pediu download de 'teste20MB.bin'
+  enviado: teste20MB.bin | 20.54 s | retransmissões: 1337 | RTT: 101.6 ms
+('127.0.0.1', 49197) fez login
+('127.0.0.1', 49197) pediu download de 'teste20MB.bin'
+  enviado: teste20MB.bin | 77.44 s | retransmissões: 1343 | RTT: 406.1 ms
+('127.0.0.1', 58846) fez login
+('127.0.0.1', 58846) pediu download de 'teste1MB.bin'
+  enviado: teste1MB.bin | 22.15 s | retransmissões: 0 | RTT: 26.0 ms
+('127.0.0.1', 64770) fez login
+('127.0.0.1', 64770) pediu download de 'teste1MB.bin'
+  enviado: teste1MB.bin | 77.74 s | retransmissões: 0 | RTT: 101.1 ms
+('127.0.0.1', 63719) fez login
+('127.0.0.1', 63719) pediu download de 'teste1MB.bin'
+  enviado: teste1MB.bin | 1.40 s | retransmissões: 0 | RTT: 25.9 ms
+('127.0.0.1', 62353) fez login
+('127.0.0.1', 62353) pediu download de 'teste1MB.bin'
+  enviado: teste1MB.bin | 4.89 s | retransmissões: 0 | RTT: 101.3 ms
+('127.0.0.1', 52733) fez login
+('127.0.0.1', 52733) pediu download de 'teste1MB.bin'
+  enviado: teste1MB.bin | 0.38 s | retransmissões: 0 | RTT: 26.1 ms
+('127.0.0.1', 56174) fez login
+('127.0.0.1', 56174) pediu download de 'teste1MB.bin'
+  enviado: teste1MB.bin | 1.30 s | retransmissões: 0 | RTT: 101.3 ms
+('127.0.0.1', 63915) fez login
+('127.0.0.1', 63915) pediu download de 'teste1MB.bin'
+  enviado: teste1MB.bin | 0.12 s | retransmissões: 0 | RTT: 29.5 ms
+('127.0.0.1', 63916) fez login
+('127.0.0.1', 63916) pediu download de 'teste1MB.bin'
+  enviado: teste1MB.bin | 0.33 s | retransmissões: 0 | RTT: 103.9 ms
+('127.0.0.1', 60574) fez login
+('127.0.0.1', 60574) pediu download de 'teste20MB.bin'
+  enviado: teste20MB.bin | 0.88 s | retransmissões: 0 | RTT: 2.1 ms
+('127.0.0.1', 56542) fez login
+('127.0.0.1', 56542) pediu download de 'teste20MB.bin'
+  enviado: teste20MB.bin | 0.86 s | retransmissões: 0 | RTT: 2.2 ms
