@@ -1,4 +1,0 @@
-Servidor na porta UDP 5011, compartilhando a pasta 'arquivos'
-('127.0.0.1', 37455) fez login
-('127.0.0.1', 37455) pediu download de 'teste80MB.bin'
-  enviado: teste80MB.bin | 14.76 s | retransmissões: 0 | RTT: 60.6 ms
