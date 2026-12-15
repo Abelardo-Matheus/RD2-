@@ -1,0 +1,7 @@
+> python cliente.py --servidores 127.0.0.1:5100 list
+
+Login feito.
+  LEIA.txt                                 95 bytes
+  teste1MB.bin                        1000000 bytes
+  teste2MB.bin                        2000000 bytes
+  teste80MB.bin                      80000000 bytes

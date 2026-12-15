@@ -1,0 +1,17 @@
+Servidor na porta UDP 5101, compartilhando a pasta 'arquivos'
+('127.0.0.1', 51206) fez login
+('127.0.0.1', 51206) pediu download de 'teste80MB.bin'
+  enviado: teste80MB.bin | 33.70 s | retransmissões: 0 | RTT: 124.1 ms
+Servidor na porta UDP 5101, compartilhando a pasta 'arquivos'
+('127.0.0.1', 51665) fez login
+('127.0.0.1', 51665) pediu download de 'teste80MB.bin'
+  enviado: teste80MB.bin | 34.02 s | retransmissões: 0 | RTT: 105.0 ms
+Servidor na porta UDP 5101, compartilhando a pasta 'arquivos'
+('127.0.0.1', 57066) fez login
+('127.0.0.1', 57066) pediu download de 'teste80MB.bin'
+  enviado: teste80MB.bin | 34.35 s | retransmissões: 0 | RTT: 80.0 ms
+Servidor na porta UDP 5101, compartilhando a pasta 'arquivos'
+('127.0.0.1', 55830) fez login
+('127.0.0.1', 55830) pediu download de 'teste80MB.bin'
+  enviado: teste80MB.bin | 34.18 s | retransmissões: 0 | RTT: 102.5 ms
+Servidor na porta UDP 5101, compartilhando a pasta 'arquivos'

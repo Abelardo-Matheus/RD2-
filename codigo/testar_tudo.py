@@ -6,6 +6,7 @@ testar_tudo.py - Roda TODOS os testes pedidos no enunciado e salva os resultados
   python testar_tudo.py --cdn-remoto 192.168.43.20:5000
         (mini-CDN com um servidor rodando em OUTRO computador)
   python testar_tudo.py --dois-pcs              (é o que o EXECUTAR.cmd usa)
+  python testar_tudo.py --dois-pcs --so-cdn-e-graficos   (refaz só o mini-CDN e os gráficos)
         Rode nos DOIS computadores. Eles se encontram sozinhos na rede:
         o PRIMEIRO aberto vira o servidor B; o SEGUNDO roda todos os testes.
 
@@ -23,12 +24,15 @@ import datetime
 import os
 import json
 import platform
+import queue
 import random
 import re
 import socket
 import shutil
 import subprocess
 import sys
+import textwrap
+import threading
 import time
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
@@ -41,9 +45,34 @@ parser.add_argument("--repeticoes", type=int, default=3)
 parser.add_argument("--cdn-remoto", default="", help="IP:PORTA de um servidor em outro computador")
 parser.add_argument("--mb", type=int, default=80, help="tamanho do arquivo de teste (MB)")
 parser.add_argument("--dois-pcs", action="store_true", help="modo automático com dois computadores")
+parser.add_argument("--so-cdn-e-graficos", action="store_true",
+                    help="refaz só o mini-CDN e os gráficos na última pasta de resultados")
+parser.add_argument("--so-capturas", action="store_true",
+                    help="refaz só as capturas do Wireshark na última pasta de resultados")
+parser.add_argument("--abrir-wireshark", action="store_true",
+                    help="depois de capturar, instala o dissector e abre a captura completa no Wireshark")
+parser.add_argument("--pausar", action="store_true", help="espera ENTER antes de cada passo")
+parser.add_argument("--sem-detalhes", action="store_true", help="não mostra a saída do cliente na tela")
 parser.add_argument("ip_do_outro", nargs="?", default="", help="(opcional) IP do outro computador")
 args = parser.parse_args()
 PORTA_DESCOBERTA = 5098
+NUM_PASSO = [0]
+
+
+def passo(nome, explicacao):
+    """Mostra na tela qual passo vai rodar e o que ele faz (e espera ENTER com --pausar)."""
+    NUM_PASSO[0] += 1
+    print("\n" + "-" * 70, flush=True)
+    print(f" PASSO {NUM_PASSO[0]} | {nome}")
+    print("-" * 70)
+    for linha in textwrap.wrap(explicacao, 66, initial_indent=" O que faz: ", subsequent_indent="            "):
+        print(linha)
+    if args.pausar:
+        try:
+            input(" [ENTER] para executar este passo... ")
+        except EOFError:
+            pass
+    sys.stdout.flush()
 
 
 def criar_arquivo(nome, tamanho):
@@ -119,6 +148,10 @@ def modo_servidor_parceiro(ip_testador):
     criar_arquivo(f"teste{args.mb}MB.bin", args.mb * 1_000_000)
     criar_arquivo("teste1MB.bin", 1_000_000)
     print(f"\nConectado com {ip_testador}!")
+    args.pausar = False                      # o servidor B não pode ficar parado esperando ENTER
+    passo("Ser o servidor B do mini-CDN",
+          "abre o servidor.py na porta 5000. Abaixo aparece cada pedido que chega do outro PC "
+          "(login, download). Esta janela só espera; os testes rodam no outro computador.")
     print("ESTE computador é o SERVIDOR B do mini-CDN (porta 5000).")
     print("Os testes estão rodando no OUTRO computador. NÃO feche esta janela até ele terminar.\n")
     serv = subprocess.Popen([PY, "servidor.py", "--porta", "5000"], env=AMBIENTE)
@@ -139,6 +172,9 @@ def modo_servidor_parceiro(ip_testador):
 
 
 if args.dois_pcs:
+    passo("Encontrar o outro computador na rede",
+          "os dois PCs anunciam 'estou aqui' por broadcast UDP na porta 5098 até se acharem. "
+          "O PC aberto primeiro vira o SERVIDOR B do mini-CDN; o aberto por último roda os testes.")
     ip_outro, papel = encontrar_o_outro_pc()
     if papel == "servidor":
         modo_servidor_parceiro(ip_outro)
@@ -151,8 +187,16 @@ SERV_A = f"127.0.0.1:{PORTA_A}"
 SERV_B = f"127.0.0.1:{PORTA_B}"
 ARQ = f"teste{args.mb}MB.bin"
 
-pasta = os.path.join(AQUI, "..", "resultados_meu_pc", datetime.datetime.now().strftime("%Y-%m-%d_%H%M"))
-pasta = os.path.abspath(pasta)
+BASE_RESULTADOS = os.path.abspath(os.path.join(AQUI, "..", "resultados_meu_pc"))
+if args.so_cdn_e_graficos or args.so_capturas:
+    anteriores = sorted(d for d in os.listdir(BASE_RESULTADOS)
+                        if os.path.exists(os.path.join(BASE_RESULTADOS, d, "resultados.csv"))) \
+        if os.path.isdir(BASE_RESULTADOS) else []
+    if not anteriores:
+        sys.exit("Não achei resultados anteriores: rode primeiro o EXECUTAR.cmd completo.")
+    pasta = os.path.join(BASE_RESULTADOS, anteriores[-1])
+else:
+    pasta = os.path.join(BASE_RESULTADOS, datetime.datetime.now().strftime("%Y-%m-%d_%H%M"))
 LOGS = os.path.join(pasta, "logs")
 CAPS = os.path.join(pasta, "capturas")
 os.makedirs(LOGS, exist_ok=True)
@@ -166,10 +210,35 @@ def titulo(texto):
 
 
 def cliente(nome_log, *parametros, servidor=SERV_A):
-    """Roda o cliente, salva a saída em logs/ e devolve o texto."""
+    """Roda o cliente mostrando o comando e a saída na tela; salva tudo em logs/ e devolve o texto."""
     cmd = [PY, "cliente.py", "--servidores", servidor, *parametros]
-    r = subprocess.run(cmd, capture_output=True, env=AMBIENTE)
-    saida = (r.stdout + r.stderr).decode("utf-8", errors="replace")
+    print(f"\n  > python {' '.join(cmd[1:])}", flush=True)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=AMBIENTE)
+    fila = queue.Queue()
+
+    def ler():
+        for linha in iter(p.stdout.readline, b""):
+            fila.put(linha)
+        fila.put(None)
+    threading.Thread(target=ler, daemon=True).start()
+    linhas, inicio, ultimo = [], time.time(), time.time()
+    while True:
+        try:
+            linha = fila.get(timeout=1)
+        except queue.Empty:
+            if time.time() - ultimo >= 15:              # transferência longa: mostra que está vivo
+                print(f"    | ... transferindo ({time.time() - inicio:.0f} s)", flush=True)
+                ultimo = time.time()
+            continue
+        if linha is None:
+            break
+        texto = linha.decode("utf-8", errors="replace").rstrip()
+        linhas.append(texto)
+        ultimo = time.time()
+        if not args.sem_detalhes:
+            print("    | " + texto, flush=True)
+    p.wait()
+    saida = "\n".join(linhas) + "\n"
     with open(os.path.join(LOGS, nome_log + ".txt"), "w", encoding="utf-8") as f:
         f.write("> python " + " ".join(cmd[1:]) + "\n\n" + saida)
     return saida
@@ -181,13 +250,15 @@ def valor(padrao, texto, tipo=float):
 
 
 def iniciar_servidor(porta, *extra):
-    log = open(os.path.join(LOGS, f"servidor_{porta}.txt"), "w", encoding="utf-8")
+    log = open(os.path.join(LOGS, f"servidor_{porta}.txt"), "a", encoding="utf-8")
     p = subprocess.Popen([PY, "servidor.py", "--porta", str(porta), *extra], stdout=log,
                          stderr=subprocess.STDOUT, env=AMBIENTE)
     time.sleep(1.5)
     if p.poll() is not None:
         sys.exit(f"\nNão consegui abrir o servidor na porta {porta}. Feche outros servidores e tente de novo.")
     servidores.append(p)
+    print(f"  servidor aberto na porta UDP {porta}{''.join(' ' + e for e in extra)} "
+          f"(registro em logs/servidor_{porta}.txt)", flush=True)
     return p
 
 
@@ -198,6 +269,7 @@ def marcar(requisito, ok, detalhe):
 
 # ------------------------------------------------------------------ captura (Wireshark)
 DUMPCAP = shutil.which("dumpcap") or next((c for c in [r"C:\Program Files\Wireshark\dumpcap.exe",
+                                                         r"C:\Program Files (x86)\Wireshark\dumpcap.exe",
                                                          "/usr/bin/dumpcap"] if os.path.exists(c)), None)
 INTERFACE = None
 if DUMPCAP:
@@ -218,11 +290,14 @@ def capturar(nome, segundos, acao):
         return None
     os.makedirs(CAPS, exist_ok=True)
     destino = os.path.join(CAPS, nome + ".pcapng")
+    print(f"  gravando os pacotes UDP das portas {PORTA_A} e {PORTA_B} por {segundos} s em capturas/{nome}.pcapng",
+          flush=True)
     cap = subprocess.Popen([DUMPCAP, "-i", INTERFACE, "-f", f"udp port {PORTA_A} or udp port {PORTA_B}",
                             "-a", f"duration:{segundos}", "-w", destino, "-q"],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(2)
     acao()
+    print("  esperando a gravação terminar...", flush=True)
     cap.wait()
     return destino if os.path.exists(destino) and os.path.getsize(destino) > 200 else None
 
@@ -231,17 +306,104 @@ try:
     inicio_geral = time.time()
     # ================================================================ preparação
     titulo("Preparando arquivos de teste")
+    passo("Criar os arquivos de teste",
+          f"cria em codigo/arquivos os arquivos de {args.mb} MB, 1 MB e 2 MB (conteúdo fixo, igual nos dois PCs, "
+          "para o SHA-256 bater) e um arquivo de 3 MB para testar o upload.")
     for nome, tamanho in [(ARQ, args.mb * 1_000_000), ("teste1MB.bin", 1_000_000), ("teste2MB.bin", 2_000_000)]:
         criar_arquivo(nome, tamanho)
     upload = os.path.join(pasta, "arquivo_para_upload.bin")
     with open(upload, "wb") as f:
         f.write(os.urandom(3_000_000))
 
+    print("  arquivos prontos.")
+    passo("Abrir os servidores locais",
+          f"abre o servidor A na porta {PORTA_A} e o servidor B na porta {PORTA_B}. O B tem 60 ms de atraso "
+          "extra para simular um servidor longe no teste do mini-CDN.")
     iniciar_servidor(PORTA_A)
     iniciar_servidor(PORTA_B, "--atraso", "60")
 
+    if args.so_capturas:
+        os.remove(upload)                     # não é usado neste modo
+        titulo("Capturas para o Wireshark")
+        if not DUMPCAP:
+            sys.exit("Wireshark não encontrado. Instale pelo wireshark.org (marcando 'Install Npcap' e,\n"
+                     "na tela do Npcap, 'Support loopback traffic') e rode de novo.")
+        if not INTERFACE:
+            sys.exit("O Wireshark está instalado, mas a interface de loopback não apareceu.\n"
+                     "Reinstale o Npcap marcando 'Support loopback traffic'.")
+        print(f"  usando {DUMPCAP}\n  interface: {INTERFACE}")
+        passo("Captura: login, lista e erros",
+              "grava os pacotes de um login com lista de arquivos, de uma senha errada e de um pedido "
+              "de arquivo que não existe.")
+        c1 = capturar("captura_login_lista_erros", 12, lambda: (cliente("cap_lista", "list"),
+                                                               cliente("cap_senha", "--senha", "x", "list"),
+                                                               cliente("cap_inexistente", "get", "naoexiste.bin")))
+        passo("Captura: download com perda",
+              "grava um download de 2 MB com RTT de 100 ms e 5% de perda: aparecem os DADOS, os ACKs "
+              "e as retransmissões.")
+        c2 = capturar("captura_download_rtt100_perda5", 15,
+                      lambda: cliente("cap_download", "--rtt", "100", "--perda", "0.05", "get", "teste2MB.bin"))
+        passo("Captura: escolha do servidor",
+              "grava os PINGs e PONGs que o cliente usa para medir o RTT de cada servidor e escolher o menor.")
+        c3 = capturar("captura_escolha_servidor", 12,
+                      lambda: cliente("cap_cdn", "get", "teste1MB.bin", servidor=f"{SERV_B},{SERV_A}"))
+        passo("Captura completa",
+              "grava numa captura só todos os tipos de mensagem: lista, senha errada, erro, download "
+              "com perda, upload e escolha de servidor. É a que abre no Wireshark.")
+        pequeno = os.path.join(pasta, "upload_captura.bin")
+        with open(pequeno, "wb") as f:
+            f.write(os.urandom(500_000))
+
+        def tudo():                                   # todos os tipos de mensagem numa captura só
+            cliente("tudo_lista", "list")
+            cliente("tudo_senha_errada", "--senha", "errada", "list")
+            cliente("tudo_inexistente", "get", "naoexiste.bin")
+            cliente("tudo_download_com_perda", "--rtt", "100", "--perda", "0.05", "get", "teste1MB.bin")
+            cliente("tudo_upload", "put", pequeno)
+            cliente("tudo_escolha_servidor", "get", "teste1MB.bin", servidor=f"{SERV_B},{SERV_A}")
+        c4 = capturar("captura_completa", 30, tudo)
+        os.remove(pequeno)
+        try:
+            os.remove(os.path.join("arquivos", "upload_captura.bin"))
+        except OSError:
+            pass
+        ok = all([c1, c2, c3, c4])
+        detalhe = "4 arquivos .pcapng em capturas/" if ok else \
+            "não gravou: rode o .cmd como administrador (botão direito > Executar como administrador)"
+        print(f"  [{'OK' if ok else 'FALHOU'}] Capturas do Wireshark: {detalhe}")
+        caminho = os.path.join(pasta, "RESUMO_DOS_TESTES.md")
+        texto = open(caminho, encoding="utf-8").read()
+        texto = re.sub(r"^\| Capturas do Wireshark \|.*$",
+                       f"| Capturas do Wireshark | {'✅ OK' if ok else '❌ FALHOU'} | {detalhe} |", texto, flags=re.M)
+        open(caminho, "w", encoding="utf-8").write(texto)
+        titulo(f"PRONTO. Capturas em:\n {CAPS}")
+        if args.abrir_wireshark and c4:
+            # instala o dissector (campos do cabeçalho com nome) na pasta de plugins do usuário
+            lua = os.path.join(AQUI, "..", "capturas", "rc2_dissector.lua")
+            plugins = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "Wireshark", "plugins")
+            try:
+                os.makedirs(plugins, exist_ok=True)
+                shutil.copy(lua, plugins)
+                print(f"  dissector instalado em {plugins}")
+            except OSError as erro:
+                print(f"  não consegui instalar o dissector ({erro}); copie o rc2_dissector.lua manualmente")
+            passo("Abrir o Wireshark",
+                  "copia o rc2_dissector.lua para os plugins do Wireshark (mostra os campos do nosso "
+                  "cabeçalho com nome) e abre a captura completa.")
+            programa = next((p for p in [os.path.join(os.path.dirname(DUMPCAP), "Wireshark.exe"),
+                                         shutil.which("wireshark") or ""] if p and os.path.exists(p)), None)
+            if programa:
+                print("  abrindo o Wireshark com a captura completa...")
+                subprocess.Popen([programa, "-r", c4, "-Y", f"udp.port == {PORTA_A} || udp.port == {PORTA_B}"])
+            else:
+                print(f"  abra no Wireshark o arquivo: {c4}")
+        sys.exit(0)
+
     if args.cdn_remoto:
         titulo(f"Verificando o servidor do outro computador ({args.cdn_remoto})")
+        passo("Testar a conexão com o outro PC",
+              "pede a lista de arquivos ao servidor B (o outro computador) para ver se o firewall deixa "
+              "o UDP passar.")
         for tentativa in range(6):
             s = cliente("00_conexao_outro_pc", "list", servidor=args.cdn_remoto)
             if "Login feito" in s:
@@ -254,90 +416,131 @@ try:
                      "Provável firewall: no outro PC, em 'Windows Defender Firewall > Permitir um aplicativo',\n"
                      "marque o Python em 'Particular' e 'Público'. Depois rode os dois EXECUTAR.cmd de novo.")
 
-    # ================================================================ 1) funcionalidades
-    titulo("1) Testes de funcionamento (login, lista, download, upload, erros)")
-    s = cliente("01_lista", "list")
-    marcar("Login e lista de arquivos", "Login feito" in s and ARQ in s, "lista recebida")
-    s = cliente("02_senha_errada", "--senha", "errada", "list")
-    marcar("Senha obrigatória", "senha incorreta" in s, "senha errada recusada")
-    s = cliente("03_arquivo_inexistente", "get", "naoexiste.bin")
-    marcar("Erro: arquivo inexistente", "não existe" in s, "mensagem de erro exibida")
-    s = cliente("04_servidor_desligado", "list", servidor="127.0.0.1:5199")
-    marcar("Erro: falha de comunicação", "falha de comunicação" in s, "servidor desligado detectado")
-    s = cliente("05_download", "get", "teste2MB.bin")
-    marcar("Download + SHA-256", "integridade      : OK" in s, "hashes iguais")
-    s = cliente("06_upload", "put", upload)
-    for _ in range(20):                       # espera o servidor terminar de conferir e salvar
-        time.sleep(0.5)
-        log_a = open(os.path.join(LOGS, f"servidor_{PORTA_A}.txt"), encoding="utf-8").read()
-        if "arquivo_para_upload.bin (integridade OK)" in log_a:
-            break
-    marcar("Upload + SHA-256", "arquivo_para_upload.bin (integridade OK)" in log_a, "servidor conferiu o hash")
-    s = cliente("07_corrupcao", "--corromper", "0.02", "get", "teste2MB.bin")
-    corrompidos = valor(r"corrompidos\s+: (\d+)", s, int) or 0
-    marcar("Detecção de dados corrompidos", corrompidos > 0 and "integridade      : OK" in s,
-           f"{corrompidos} pacotes estragados descartados e reenviados")
-    s = cliente("08_perda", "--rtt", "100", "--perda", "0.05", "get", "teste2MB.bin")
-    retx = valor(r"retransmissões\s+: (\d+)", s, int) or 0
-    marcar("Retransmissão e timeout (5% de perda)", retx > 0 and "integridade      : OK" in s,
-           f"{retx} retransmissões, arquivo íntegro")
-    try:
-        os.remove(os.path.join("arquivos", "arquivo_para_upload.bin"))
-    except OSError:
-        pass
+    if not args.so_cdn_e_graficos:
+        # ================================================================ 1) funcionalidades
+        titulo("1) Testes de funcionamento (login, lista, download, upload, erros)")
+        passo("Login e lista de arquivos", "o cliente faz login com usuário e senha e pede a lista de arquivos do servidor A.")
+        s = cliente("01_lista", "list")
+        marcar("Login e lista de arquivos", "Login feito" in s and ARQ in s, "lista recebida")
+        passo("Senha errada", "tenta entrar com a senha 'errada'. O servidor tem que recusar.")
+        s = cliente("02_senha_errada", "--senha", "errada", "list")
+        marcar("Senha obrigatória", "senha incorreta" in s, "senha errada recusada")
+        passo("Arquivo que não existe", "pede o download de naoexiste.bin. O cliente tem que mostrar uma mensagem de erro.")
+        s = cliente("03_arquivo_inexistente", "get", "naoexiste.bin")
+        marcar("Erro: arquivo inexistente", "não existe" in s, "mensagem de erro exibida")
+        passo("Servidor desligado", "fala com a porta 5199, onde não há servidor. O cliente tem que avisar falha de comunicação depois das tentativas.")
+        s = cliente("04_servidor_desligado", "list", servidor="127.0.0.1:5199")
+        marcar("Erro: falha de comunicação", "falha de comunicação" in s, "servidor desligado detectado")
+        passo("Download + SHA-256", "baixa teste2MB.bin com a janela deslizante e compara o SHA-256 do servidor com o do arquivo recebido.")
+        s = cliente("05_download", "get", "teste2MB.bin")
+        marcar("Download + SHA-256", "integridade      : OK" in s, "hashes iguais")
+        passo("Upload + SHA-256", "envia um arquivo de 3 MB para o servidor, que confere o SHA-256 antes de salvar.")
+        s = cliente("06_upload", "put", upload)
+        for _ in range(20):                       # espera o servidor terminar de conferir e salvar
+            time.sleep(0.5)
+            log_a = open(os.path.join(LOGS, f"servidor_{PORTA_A}.txt"), encoding="utf-8").read()
+            if "arquivo_para_upload.bin (integridade OK)" in log_a:
+                break
+        marcar("Upload + SHA-256", "arquivo_para_upload.bin (integridade OK)" in log_a, "servidor conferiu o hash")
+        passo("Detecção de dados corrompidos", "estraga 2% dos pacotes no caminho. O checksum CRC32 do cabeçalho detecta, o pacote é descartado e reenviado.")
+        s = cliente("07_corrupcao", "--corromper", "0.02", "get", "teste2MB.bin")
+        corrompidos = valor(r"corrompidos\s+: (\d+)", s, int) or 0
+        marcar("Detecção de dados corrompidos", corrompidos > 0 and "integridade      : OK" in s,
+               f"{corrompidos} pacotes estragados descartados e reenviados")
+        passo("Retransmissão e timeout", "baixa 2 MB com RTT de 100 ms e 5% de perda. Os pacotes perdidos estouram o timeout e são retransmitidos.")
+        s = cliente("08_perda", "--rtt", "100", "--perda", "0.05", "get", "teste2MB.bin")
+        retx = valor(r"retransmissões\s+: (\d+)", s, int) or 0
+        marcar("Retransmissão e timeout (5% de perda)", retx > 0 and "integridade      : OK" in s,
+               f"{retx} retransmissões, arquivo íntegro")
+        try:
+            os.remove(os.path.join("arquivos", "arquivo_para_upload.bin"))
+        except OSError:
+            pass
 
-    # ================================================================ 2) capturas
-    titulo("2) Capturas para o Wireshark")
-    if DUMPCAP and INTERFACE:
-        c1 = capturar("captura_login_lista_erros", 12, lambda: (cliente("cap_lista", "list"),
-                                                               cliente("cap_senha", "--senha", "x", "list")))
-        c2 = capturar("captura_download_rtt100_perda5", 15,
-                      lambda: cliente("cap_download", "--rtt", "100", "--perda", "0.05", "get", "teste2MB.bin"))
-        c3 = capturar("captura_escolha_servidor", 12,
-                      lambda: cliente("cap_cdn", "get", "teste1MB.bin", servidor=f"{SERV_B},{SERV_A}"))
-        ok = all([c1, c2, c3])
-        marcar("Capturas do Wireshark", ok, "salvas em capturas/" if ok else
-               "não gravou (rode o PowerShell como administrador ou capture manualmente)")
+        # ================================================================ 2) capturas
+        titulo("2) Capturas para o Wireshark")
+        passo("Gravar as capturas do Wireshark",
+              "usa o dumpcap (vem com o Wireshark) para gravar os pacotes de um login, de um download "
+              "com perda e da escolha de servidor em arquivos .pcapng.")
+        if DUMPCAP and INTERFACE:
+            c1 = capturar("captura_login_lista_erros", 12, lambda: (cliente("cap_lista", "list"),
+                                                                   cliente("cap_senha", "--senha", "x", "list")))
+            c2 = capturar("captura_download_rtt100_perda5", 15,
+                          lambda: cliente("cap_download", "--rtt", "100", "--perda", "0.05", "get", "teste2MB.bin"))
+            c3 = capturar("captura_escolha_servidor", 12,
+                          lambda: cliente("cap_cdn", "get", "teste1MB.bin", servidor=f"{SERV_B},{SERV_A}"))
+            ok = all([c1, c2, c3])
+            marcar("Capturas do Wireshark", ok, "salvas em capturas/" if ok else
+                   "não gravou (rode o PowerShell como administrador ou capture manualmente)")
+        else:
+            marcar("Capturas do Wireshark", False, "Wireshark/Npcap não encontrado: capture manualmente")
+
+        # ================================================================ 3) desempenho
+        cenarios = [(1, 25, 0.0), (2, 100, 0.0), (3, 100, 0.05), (4, 400, 0.05)]
+        csv_cen = os.path.join(pasta, "resultados.csv")
+        hashes = None
+        for numero, rtt, perda in cenarios:
+            for r in range(args.repeticoes):
+                if r == 0:
+                    titulo(f"3) Desempenho: cenário {numero} (RTT {rtt} ms, perda {perda:.0%})"
+                           f"  [{(time.time() - inicio_geral) / 60:.0f} min]")
+                passo(f"Cenário {numero}, repetição {r + 1} de {args.repeticoes}",
+                      f"baixa o arquivo de {args.mb} MB com RTT de {rtt} ms e {perda:.0%} de perda simulados, "
+                      "mede tempo, vazão, RTT e retransmissões e salva uma linha em resultados.csv.")
+                s = cliente(f"cenario{numero}_rep{r + 1}", "--rtt", str(rtt), "--perda", str(perda),
+                            "--cenario", str(numero), "--csv", csv_cen, "get", ARQ)
+                if args.sem_detalhes:
+                    print("  resumo: " + " | ".join(l.strip() for l in s.splitlines()
+                                                    if l.startswith(("tempo", "vazão", "integridade"))))
+                if hashes is None and "SHA-256 recebido" in s:
+                    hashes = (re.search(r"SHA-256 original : (\w+)", s).group(1),
+                              re.search(r"SHA-256 recebido : (\w+)", s).group(1))
+        linhas = list(csv.DictReader(open(csv_cen, encoding="utf-8")))
+
+        def media(c, coluna):
+            v = [float(l[coluna]) for l in linhas if l["cenario"] == str(c)]
+            return sum(v) / len(v) if v else 0
+
+        todos_ok = all(l["integridade_ok"] == "True" for l in linhas)
+        marcar(f"4 cenários com arquivo de {args.mb} MB", len(linhas) == 4 * args.repeticoes and todos_ok,
+               f"{len(linhas)} execuções, integridade OK em todas" if todos_ok else "alguma execução falhou")
+
+        # ================================================================ 4) janela
+        titulo("4) Tamanho da janela (stop-and-wait x janela deslizante)")
+        csv_jan = os.path.join(pasta, "resultados_janela.csv")
+        for w in [1, 16, 64, 256]:
+            passo(f"Janela de {w} pacote{'s' if w > 1 else ''}",
+                  f"baixa 1 MB com janela {w} (" + ("1 = stop-and-wait: espera o ACK de cada pacote" if w == 1
+                                                     else "vários pacotes no ar antes de esperar ACK") +
+                  "), com RTT de 25 ms e depois de 100 ms.")
+            for c, rtt in [(1, 25), (2, 100)]:
+                s = cliente(f"janela{w}_cenario{c}", "--rtt", str(rtt), "--janela", str(w), "--cenario", str(c),
+                            "--csv", csv_jan, "get", "teste1MB.bin")
+                vazao = valor(r"vazão\s+: ([\d.]+)", s)
+                print(f"  janela {w:>4}, RTT {rtt:>3} ms: {vazao} Mbps", flush=True)
+        jan = list(csv.DictReader(open(csv_jan, encoding="utf-8")))
+        vz = {(int(l["janela"]), int(l["cenario"])): float(l["vazao_mbps"]) for l in jan}
+        marcar("Janela deslizante x stop-and-wait", vz[(256, 2)] > vz[(1, 2)],
+               f"RTT 100 ms: {vz[(1, 2)]:.2f} Mbps (janela 1) x {vz[(256, 2)]:.2f} Mbps (janela 256)")
+
     else:
-        marcar("Capturas do Wireshark", False, "Wireshark/Npcap não encontrado: capture manualmente")
+        # aproveita os resultados da última execução: refaz só o mini-CDN e os gráficos
+        anterior = open(os.path.join(pasta, "RESUMO_DOS_TESTES.md"), encoding="utf-8").read()
+        for req, ok, det in re.findall(r"^\| (.+?) \| (✅ OK|❌ FALHOU) \| (.*) \|$", anterior, re.M):
+            if req not in ("Mini-CDN", "Gráficos"):
+                checklist.append((req, ok.startswith("✅"), det))
+        achou = re.search(r"SHA-256 original : (\w+)\nSHA-256 recebido : (\w+)", anterior)
+        hashes = achou.groups() if achou else None
 
-    # ================================================================ 3) desempenho
     cenarios = [(1, 25, 0.0), (2, 100, 0.0), (3, 100, 0.05), (4, 400, 0.05)]
-    csv_cen = os.path.join(pasta, "resultados.csv")
-    hashes = None
-    for numero, rtt, perda in cenarios:
-        for r in range(args.repeticoes):
-            titulo(f"3) Desempenho: cenário {numero} (RTT {rtt} ms, perda {perda:.0%}), "
-                   f"repetição {r + 1}/{args.repeticoes}  [{(time.time() - inicio_geral) / 60:.0f} min]")
-            s = cliente(f"cenario{numero}_rep{r + 1}", "--rtt", str(rtt), "--perda", str(perda),
-                        "--cenario", str(numero), "--csv", csv_cen, "get", ARQ)
-            print("  " + " | ".join(l.strip() for l in s.splitlines() if l.startswith(("tempo", "vazão", "integridade"))))
-            if hashes is None and "SHA-256 recebido" in s:
-                hashes = (re.search(r"SHA-256 original : (\w+)", s).group(1),
-                          re.search(r"SHA-256 recebido : (\w+)", s).group(1))
-    linhas = list(csv.DictReader(open(csv_cen, encoding="utf-8")))
+    linhas = list(csv.DictReader(open(os.path.join(pasta, "resultados.csv"), encoding="utf-8")))
 
     def media(c, coluna):
         v = [float(l[coluna]) for l in linhas if l["cenario"] == str(c)]
         return sum(v) / len(v) if v else 0
 
-    todos_ok = all(l["integridade_ok"] == "True" for l in linhas)
-    marcar(f"4 cenários com arquivo de {args.mb} MB", len(linhas) == 4 * args.repeticoes and todos_ok,
-           f"{len(linhas)} execuções, integridade OK em todas" if todos_ok else "alguma execução falhou")
-
-    # ================================================================ 4) janela
-    titulo("4) Tamanho da janela (stop-and-wait x janela deslizante)")
-    csv_jan = os.path.join(pasta, "resultados_janela.csv")
-    for w in [1, 16, 64, 256]:
-        for c, rtt in [(1, 25), (2, 100)]:
-            s = cliente(f"janela{w}_cenario{c}", "--rtt", str(rtt), "--janela", str(w), "--cenario", str(c),
-                        "--csv", csv_jan, "get", "teste1MB.bin")
-            vazao = valor(r"vazão\s+: ([\d.]+)", s)
-            print(f"  janela {w:>4}, RTT {rtt:>3} ms: {vazao} Mbps", flush=True)
-    jan = list(csv.DictReader(open(csv_jan, encoding="utf-8")))
+    jan = list(csv.DictReader(open(os.path.join(pasta, "resultados_janela.csv"), encoding="utf-8")))
     vz = {(int(l["janela"]), int(l["cenario"])): float(l["vazao_mbps"]) for l in jan}
-    marcar("Janela deslizante x stop-and-wait", vz[(256, 2)] > vz[(1, 2)],
-           f"RTT 100 ms: {vz[(1, 2)]:.2f} Mbps (janela 1) x {vz[(256, 2)]:.2f} Mbps (janela 256)")
 
     # ================================================================ 5) mini-CDN
     titulo("5) Mini-CDN (o cliente escolhe o servidor de menor RTT)")
@@ -346,8 +549,16 @@ try:
         perto, longe = args.cdn_remoto, SERV_B
     else:
         perto, longe = SERV_A, SERV_B
+    passo("Baixar só do servidor A (perto)",
+          f"baixa o arquivo de {args.mb} MB só do servidor {perto}" +
+          (" (o OUTRO computador, pela rede de verdade)." if args.cdn_remoto else "."))
     s_a = cliente("cdn_so_servidor_A", "get", ARQ, servidor=perto)
+    passo("Baixar só do servidor B (longe)",
+          f"baixa o mesmo arquivo só do servidor {longe}, que tem 60 ms de atraso extra.")
     s_b = cliente("cdn_so_servidor_B", "get", ARQ, servidor=longe)
+    passo("Escolha automática do servidor",
+          "o cliente recebe os dois servidores, manda PING para cada um, mede o RTT e baixa do que "
+          "responder mais rápido.")
     s_auto = cliente("cdn_escolha_automatica", "get", ARQ, servidor=f"{longe},{perto}")
     escolha = "\n".join(l for l in s_auto.splitlines() if l.startswith(("RTT para", "Servidor escolhido")))
     print(escolha)
@@ -359,11 +570,18 @@ try:
 
     # ================================================================ 6) gráficos
     titulo("6) Gráficos")
+    passo("Gerar os gráficos",
+          "lê resultados.csv e resultados_janela.csv e desenha grafico_cenarios.png, grafico_janela.png "
+          "e grafico_mini_cdn.png com o matplotlib.")
     try:
         import matplotlib  # noqa: F401
     except ImportError:
         print("  instalando o matplotlib (só para os gráficos)...")
         subprocess.run([PY, "-m", "pip", "install", "--user", "matplotlib"], env=AMBIENTE)
+        import importlib
+        import site
+        site.addsitedir(site.getusersitepackages())       # enxerga o pacote recém-instalado
+        importlib.invalidate_caches()
     try:
         import matplotlib
         matplotlib.use("Agg")
@@ -410,6 +628,8 @@ try:
         marcar("Gráficos", False, f"não gerados ({erro}); instale com: pip install matplotlib")
 
     # ================================================================ resumo
+    passo("Escrever o resumo",
+          "junta o checklist do enunciado, os hashes, as médias e o mini-CDN em RESUMO_DOS_TESTES.md.")
     minutos = (time.time() - inicio_geral) / 60
     R = resumo.append
     R("# Resumo dos testes\n")

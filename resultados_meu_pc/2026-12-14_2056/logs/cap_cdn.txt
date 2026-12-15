@@ -1,0 +1,20 @@
+> python cliente.py --servidores 127.0.0.1:5101,127.0.0.1:5100 get teste1MB.bin
+
+RTT para 127.0.0.1:5101 = 60.68 ms
+RTT para 127.0.0.1:5100 = 0.21 ms
+Servidor escolhido: 127.0.0.1:5100 (menor RTT)
+Login feito.
+Baixando 'teste1MB.bin' (1000000 bytes)...
+
+------------------- RESULTADO -------------------
+tamanho          : 1.0 MB
+tempo            : 0.05 s
+vazão            : 152.65 Mbps
+RTT medido       : 2.3 ms
+retransmissões   : 0 (pacotes novos: 715)
+perda medida     : 0.00 %
+corrompidos      : 0 pacotes descartados pelo checksum
+SHA-256 original : 108b177386eeed3c6754ab7a4962b178d3ba868c1bd3e9dd4a2957408432dab4
+SHA-256 recebido : 108b177386eeed3c6754ab7a4962b178d3ba868c1bd3e9dd4a2957408432dab4
+integridade      : OK
+-------------------------------------------------

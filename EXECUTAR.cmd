@@ -15,6 +15,11 @@ echo  O PRIMEIRO aberto vira o servidor B.
 echo  O SEGUNDO aberto roda todos os testes e guarda os resultados.
 echo  Se o Windows perguntar sobre o firewall, clique em PERMITIR.
 echo ==================================================================
-%PY% testar_tudo.py --dois-pcs %*
+echo.
+echo  PASSO A PASSO: cada passo mostra na tela o que faz, o comando
+echo  que esta rodando e a saida do cliente.
+choice /c SN /n /m "Esperar ENTER antes de cada passo? (S = sim, N = rodar direto) "
+if errorlevel 2 (set PAUSA=) else (set PAUSA=--pausar)
+%PY% testar_tudo.py --dois-pcs %PAUSA% %*
 echo.
 pause

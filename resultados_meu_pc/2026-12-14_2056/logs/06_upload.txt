@@ -1,0 +1,16 @@
+> python cliente.py --servidores 127.0.0.1:5100 put C:\Users\Matheus\Documents\TP_RC2_final\resultados_meu_pc\2026-12-14_2056\arquivo_para_upload.bin
+
+Login feito.
+Enviando 'C:\Users\Matheus\Documents\TP_RC2_final\resultados_meu_pc\2026-12-14_2056\arquivo_para_upload.bin' (3000000 bytes)...
+
+------------------- RESULTADO -------------------
+tamanho          : 3.0 MB
+tempo            : 0.80 s
+vazão            : 30.02 Mbps
+RTT medido       : 13.3 ms
+retransmissões   : 0 (pacotes novos: 2143)
+perda medida     : 0.00 %
+corrompidos      : 0 pacotes descartados pelo checksum
+SHA-256 original : c0e0adbf4b3fa70284f16219bdf1903729f587fa2573508ff424104d7bc37494
+SHA-256 recebido : conferido pelo servidor (veja a tela do servidor)
+-------------------------------------------------

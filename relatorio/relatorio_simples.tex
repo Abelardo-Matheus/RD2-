@@ -13,27 +13,26 @@
 
 \newcommand{\pedido}[1]{\par\noindent\colorbox{black!6}{\parbox{\dimexpr\textwidth-2\fboxsep}{\small\textbf{O que o professor pediu:} #1}}\par\smallskip}
 \title{Transferência de Arquivos sobre UDP\\ (versão resumida e fácil de entender)}
-\author{Matheus Abelardo Trevenzole Araújo\inst{1}, [Nome do Integrante 2]\inst{1},
-  [Nome do Integrante 3]\inst{1}}
+\author{Matheus Abelardo Trevenzole Araújo\inst{1}, Carlos Henrique Brambati Gomes Sobrinho\inst{1}}
 \address{Departamento de Computação e Sistemas (DECSI) -- Instituto de Ciências Exatas e Aplicadas\\
   Universidade Federal de Ouro Preto (UFOP) -- João Monlevade -- MG -- Brasil
-  \email{\{matheus.araujo, integrante2, integrante3\}@aluno.ufop.edu.br}}
+  \email{\{matheus.trevenzoli, carlos.brambati\}@aluno.ufop.edu.br}}
 
 \begin{document}
 \maketitle
 
 \begin{resumo}
-Fizemos um programa que envia arquivos de um computador para outro usando UDP, um protocolo que
-\emph{não} garante que os pacotes cheguem. Para resolver isso, numeramos os pacotes, confirmamos cada
-um (ACK) e reenviamos os que se perdem. No fim, conferimos com SHA-256 se o arquivo chegou idêntico.
-Testamos com um arquivo de 80 MB em 4 situações de rede: de 25~ms sem perda até 400~ms com 5\% de
-perda. A velocidade caiu de 95,6 para 2,1 Mbps. Também mostramos que escolher o servidor mais
-próximo deixa o download 6,3 vezes mais rápido.
+Fizemos um programa que envia arquivos de um computador para outro usando UDP, um protocolo que \emph{não}
+garante que os pacotes cheguem. Para resolver isso, numeramos os pacotes, confirmamos cada um (ACK) e
+reenviamos os que se perdem. No fim, conferimos com SHA-256 se o arquivo chegou idêntico. Testamos com um
+arquivo de 80 MB em 4 situações de rede, de 25~ms sem perda até 400~ms com 5\% de perda, e a velocidade caiu
+de 27,5 para 2,0 Mbps. Com dois computadores, mostramos que escolher o servidor mais próximo deixa o
+download 2,2 vezes mais rápido.
 \end{resumo}
 
 \section{A ideia em uma frase}
-O UDP é como jogar cartas no correio sem rastreio: algumas se perdem e outras chegam fora de ordem.
-Nosso protocolo é o ``rastreio'' que colocamos por cima: \textbf{numerar, confirmar e reenviar}.
+O UDP é como jogar cartas no correio sem rastreio: algumas se perdem e outras chegam fora de ordem. Nosso
+protocolo é o ``rastreio'' que colocamos por cima: \textbf{numerar, confirmar e reenviar}.
 
 \section{Cliente e servidor}
 \pedido{servidor com lista de arquivos, download e senha; cliente que conecta, lista, baixa e envia arquivos.}
@@ -78,36 +77,41 @@ checksum & 4 bytes & um ``resumo'' (CRC32) para saber se o pacote chegou estraga
 \item \textbf{Reenviar}: só o pedaço perdido é enviado de novo.
 \item \textbf{Ordem}: o receptor guarda cada pedaço na posição do seu número, como encaixar páginas soltas no lugar certo do livro. O arquivo só é montado quando não falta nenhuma.
 \end{enumerate}
+No teste com 5\% de perda, foram 146 reenvios, e o arquivo chegou perfeito.
 
 \section{Janela deslizante: não esperar à toa}
 \pedido{implementar janela deslizante (stop-and-wait perde pontos).}
-Esperar a confirmação de cada pedaço antes de mandar o próximo (\emph{stop-and-wait}) é como mandar uma
-carta e só escrever a próxima quando chega a resposta. A \textbf{janela} permite mandar até 256 pedaços
-seguidos sem esperar. Conforme as confirmações chegam, a janela ``desliza'' para frente. Resultado no
-nosso teste (RTT 100~ms): \textbf{0,11~Mbps} esperando um por um, contra \textbf{19,3~Mbps} com
-janela de 256, ou seja, \textbf{175 vezes mais rápido}.
+Esperar a confirmação de cada pedaço antes de mandar o próximo (\emph{stop-and-wait}) é como mandar uma carta e
+só escrever a próxima quando chega a resposta. A \textbf{janela} permite mandar até 256 pedaços seguidos sem
+esperar, e ela ``desliza'' para frente conforme as confirmações chegam. Resultado no nosso teste (RTT
+100~ms): \textbf{0,10~Mbps} esperando um por um, contra \textbf{13,3~Mbps} com janela de 256, ou
+seja, \textbf{129 vezes mais rápido}.
 
 \section{Pacotes estragados e arquivo íntegro}
 \pedido{detectar dados corrompidos e validar o arquivo com SHA-256.}
 \begin{itemize}
-\item \textbf{Checksum (CRC32)}: se um único bit do pacote mudar no caminho, o resumo não bate e o pacote é jogado fora. Como ele não é confirmado, é reenviado.
+\item \textbf{Checksum (CRC32)}: se um único bit do pacote mudar no caminho, o resumo não bate e o pacote é jogado fora. Como ele não é confirmado, é reenviado. No teste, estragamos 2\% dos pacotes de propósito: 25 foram detectados, e o arquivo chegou perfeito.
 \item \textbf{SHA-256}: é a ``impressão digital'' do arquivo inteiro. O servidor manda o SHA-256 antes; no fim, o cliente calcula o do arquivo recebido e compara. Nos 12 testes foi sempre igual:
 \end{itemize}
 \begin{lstlisting}
-SHA-256 original : cad6ad36d1ec60a6ed58fbe099ea4f13979542f632b29de6b176176c647210d5
-SHA-256 recebido : cad6ad36d1ec60a6ed58fbe099ea4f13979542f632b29de6b176176c647210d5
+SHA-256 original : 93561f7a5c8e98be756b7c44b7d7ff0365672fce36afedbb30d65735e27aba7f
+SHA-256 recebido : 93561f7a5c8e98be756b7c44b7d7ff0365672fce36afedbb30d65735e27aba7f
 \end{lstlisting}
 
 \section{Mensagens de erro}
 \pedido{tratar exceções, detectar falhas de comunicação e mostrar mensagens adequadas.}
-Senha errada: \emph{``senha incorreta''}. Arquivo que não existe: \emph{``arquivo `x' não existe''}.
-Servidor desligado: \emph{``sem resposta do outro lado (falha de comunicação)''}. Pacote estragado:
-descartado e reenviado automaticamente.
+Testamos todos estes casos:
+\begin{itemize}
+\item senha errada: \emph{``senha incorreta''};
+\item arquivo que não existe: \emph{``arquivo `naoexiste.bin' não existe''};
+\item servidor desligado: \emph{``sem resposta do outro lado (falha de comunicação)''};
+\item pacote estragado: descartado e reenviado automaticamente.
+\end{itemize}
 
 \section{Testes de desempenho}
 \pedido{medir RTT, vazão, perda e retransmissões em 4 cenários, com arquivo de pelo menos 80 MB, e mostrar em gráficos.}
-Simulamos a rede no próprio programa (atrasando e descartando pacotes de propósito). Cada cenário
-rodou 3 vezes:
+Simulamos a rede no próprio programa, atrasando e descartando pacotes de propósito. Cada cenário rodou 3
+vezes no notebook do grupo:
 
 \begin{table}[!htbp]
 \centering\footnotesize
@@ -115,10 +119,10 @@ rodou 3 vezes:
 \toprule
 Cenário & RTT & Perda & Tempo (80 MB) & Velocidade & Reenvios\\
 \midrule
-1 & 25 ms & 0\% & 7 s & 95,6 Mbps & 0 \\
-2 & 100 ms & 0\% & 24 s & 27,2 Mbps & 0 \\
-3 & 100 ms & 5\% & 78 s & 8,2 Mbps & 5.633 \\
-4 & 400 ms & 5\% & 303 s & 2,1 Mbps & 5.595 \\
+1 & 25 ms & 0\% & 23 s & 27,5 Mbps & 0 \\
+2 & 100 ms & 0\% & 38 s & 16,7 Mbps & 0 \\
+3 & 100 ms & 5\% & 89 s & 7,2 Mbps & 5.529 \\
+4 & 400 ms & 5\% & 316 s & 2,0 Mbps & 5.614 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -131,37 +135,89 @@ Cenário & RTT & Perda & Tempo (80 MB) & Velocidade & Reenvios\\
 
 \textbf{O que os números mostram:}
 \begin{itemize}
-\item \textbf{Mais atraso, menos velocidade}: com a janela cheia, o transmissor fica parado esperando as confirmações. Se elas demoram 4 vezes mais (25~ms $\to$ 100~ms), a velocidade cai cerca de 4 vezes (95,6 $\to$ 27,2~Mbps). Regra: velocidade $\approx$ janela $\times$ 1400 bytes $\div$ RTT.
-\item \textbf{Perda atrapalha muito}: com 5\% de perda, a velocidade caiu mais 70\%, porque cada pedaço perdido segura a janela até ser reenviado.
-\item \textbf{Pior caso (satélite)}: 400~ms e 5\% de perda; os 80~MB levaram cerca de 5,0 minutos.
+\item \textbf{Mais atraso, menos velocidade}: com a janela cheia, o transmissor fica parado esperando as confirmações. Indo de 25 para 100~ms, a velocidade caiu de 27,5 para 16,7~Mbps. Regra: velocidade $\approx$ janela $\times$ 1400 bytes $\div$ RTT.
+\item \textbf{O computador também tem limite}: em C1 a velocidade parou em uns 27~Mbps, porque o Python não consegue processar mais pacotes por segundo.
+\item \textbf{Fila aumenta o atraso}: mandando 256 pacotes de uma vez, eles fazem fila para serem processados, e o RTT medido fica maior que o configurado (em C1, 53,5~ms em vez de 25~ms).
+\item \textbf{Perda atrapalha muito}: com 5\% de perda, a velocidade caiu mais 57\%, porque cada pedaço perdido segura a janela até ser reenviado.
+\item \textbf{Pior caso (satélite)}: com 400~ms e 5\% de perda, os 80~MB levaram cerca de 5,3 minutos.
 \end{itemize}
 
 \section{Mini-CDN: escolher o servidor mais perto}
-\pedido{dois servidores; o cliente mede o RTT e escolhe o menor.}
-Rodamos dois servidores com os mesmos arquivos: A (perto, 5~ms) e B (longe, 60~ms). O cliente manda 5
-``PINGs'' para cada um, mede quanto tempo a resposta demora e escolhe o mais rápido:
+\pedido{dois servidores em máquinas diferentes; o cliente mede o RTT e escolhe o menor.}
+Usamos dois computadores na mesma rede, com o mesmo arquivo nos dois servidores. O servidor A fica no outro
+computador; o servidor B fica no nosso notebook e finge estar longe (+60~ms). O cliente manda 5 ``PINGs''
+para cada um, mede quanto tempo a resposta demora e escolhe o mais rápido:
 \begin{lstlisting}
-RTT para 127.0.0.1:5011 = 60.26 ms
-RTT para 127.0.0.1:5010 = 5.20 ms
-Servidor escolhido: 127.0.0.1:5010 (menor RTT)
+RTT para 127.0.0.1:5101 = 62.37 ms
+RTT para 192.168.1.5:5000 = 6.36 ms
+Servidor escolhido: 192.168.1.5:5000 (menor RTT)
 \end{lstlisting}
 \begin{itemize}
-\item \textbf{Escolhido}: servidor A (5,2~ms contra 60,3~ms).
-\item \textbf{Impacto}: 80~MB em 2,4~s, contra 14,8~s no servidor longe (6,3 vezes mais rápido).
+\item \textbf{Escolhido}: o servidor A, no outro computador (6,4~ms contra 62,4~ms).
+\item \textbf{Impacto}: 80~MB em 15,7~s, contra 34,2~s no servidor longe, ou seja, 2,2 vezes mais rápido.
 \item \textbf{Relação com CDNs}: Netflix, YouTube e outros fazem o mesmo em escala mundial. Eles têm cópias em vários lugares e mandam você para o servidor mais próximo, normalmente pelo DNS (o ``endereço'' do site responde com o IP de um servidor perto de você).
 \end{itemize}
 
 \section{Capturas (Wireshark)}
 \pedido{capturas com ACKs, retransmissões e escolha do servidor.}
-Os arquivos da pasta \texttt{capturas} abrem no Wireshark. O arquivo \texttt{rc2\_dissector.lua} faz o
-Wireshark mostrar os nomes dos campos do nosso cabeçalho. Neles aparecem os DATA e ACKs, pacotes
-enviados duas vezes (retransmissões) e os PINGs para os dois servidores.
+Gravamos o tráfego com o Wireshark. Nosso arquivo \texttt{rc2\_dissector.lua} ensina o Wireshark a ler o
+cabeçalho, e por isso aparecem ``RC2'' e os nomes dos campos.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=.92\textwidth]{figuras/wireshark_acks.png}
+\caption{O pacote 12 se perdeu: o ``ack'' fica parado em 12, mas o receptor continua confirmando os
+seguintes (13, 14, 15\ldots).}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=.92\textwidth]{figuras/wireshark_retransmissao.png}
+\caption{O pacote 12 é reenviado depois do timeout (quadro 524), e então o receptor confirma tudo de uma
+vez até o 61 (ack = 62).}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=.92\textwidth]{figuras/wireshark_escolha_servidor.png}
+\caption{Escolha do servidor: o servidor da porta 5101 responde o PING em cerca de 61 ms, e o da porta
+5100 em menos de 1 ms. O login (AUTH) vai só para o mais rápido.}
+\end{figure}
+
+\section{Um problema que encontramos}
+No teste com dois computadores, o download pela rede travava no começo. O motivo: mandávamos 256 pacotes de
+uma vez, e o Windows não conseguia guardar todos para enviar. Aumentamos o espaço de envio e passamos a
+tratar esse caso como pacote perdido (que é reenviado depois). Com isso, funcionou.
+
+\section{Tudo o que testamos}
+O script \texttt{testar\_tudo.py} fez todos os testes sozinho, com dois cliques no \texttt{EXECUTAR.cmd} em cada
+computador:
+
+\begin{table}[!htbp]
+\centering\footnotesize
+\begin{tabular}{lc}
+\toprule
+O que o professor pediu & Resultado\\
+\midrule
+Login com senha e lista de arquivos & OK\\
+Download e upload com SHA-256 conferido & OK\\
+Mensagens de erro (senha, arquivo, servidor desligado) & OK\\
+Detectar pacote estragado (25 detectados) & OK\\
+Reenviar pacote perdido (146 reenvios com 5\% de perda) & OK\\
+Janela deslizante (129 vezes mais rápida) & OK\\
+4 cenários com 80 MB (12 execuções, todas íntegras) & OK\\
+Mini-CDN com dois computadores (2,2 vezes mais rápido) & OK\\
+Capturas do Wireshark & OK\\
+Gráficos & OK\\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{Resumo final}
 \begin{itemize}
-\item UDP não garante nada; nós garantimos com \textbf{número + confirmação + reenvio}.
-\item A \textbf{janela} evita ficar esperando e deixa tudo até 175 vezes mais rápido.
-\item \textbf{Checksum} pega pacote estragado; \textbf{SHA-256} prova que o arquivo chegou igual.
+\item O UDP não garante nada; nós garantimos com \textbf{número + confirmação + reenvio}.
+\item A \textbf{janela} evita ficar esperando e deixou tudo até 129 vezes mais rápido.
+\item O \textbf{checksum} pega pacote estragado; o \textbf{SHA-256} prova que o arquivo chegou igual.
 \item \textbf{Distância (RTT) e perda} são o que mais derrubam a velocidade, e por isso as CDNs colocam servidores perto das pessoas.
 \end{itemize}
 \end{document}

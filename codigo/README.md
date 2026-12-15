@@ -1,6 +1,6 @@
 # TP Redes de Computadores II (CSI510): transferência confiável sobre UDP
 
-Integrantes: Matheus Abelardo Trevenzole Araújo · [Integrante 2] · [Integrante 3]
+Integrantes: Matheus Abelardo Trevenzole Araújo (19.02.8108, matheus.trevenzoli@aluno.ufop.edu.br) · Carlos Henrique Brambati Gomes Sobrinho (21.1.8025, carlos.brambati@aluno.ufop.edu.br)
 
 ## Requisitos
 - Python 3.11 ou mais novo (Windows, Linux ou macOS). Não precisa instalar nenhuma biblioteca.

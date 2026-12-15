@@ -1,0 +1,4 @@
+arquivos/*.bin
+codigo/arquivos/*.bin
+codigo/downloads/
+__pycache__/

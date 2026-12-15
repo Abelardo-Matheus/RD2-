@@ -1,0 +1,17 @@
+> python cliente.py --servidores 127.0.0.1:5101 get teste80MB.bin
+
+Login feito.
+Baixando 'teste80MB.bin' (80000000 bytes)...
+
+------------------- RESULTADO -------------------
+tamanho          : 80.0 MB
+tempo            : 34.24 s
+vazão            : 18.69 Mbps
+RTT medido       : 102.5 ms
+retransmissões   : 0 (pacotes novos: 57143)
+perda medida     : 0.00 %
+corrompidos      : 0 pacotes descartados pelo checksum
+SHA-256 original : 93561f7a5c8e98be756b7c44b7d7ff0365672fce36afedbb30d65735e27aba7f
+SHA-256 recebido : 93561f7a5c8e98be756b7c44b7d7ff0365672fce36afedbb30d65735e27aba7f
+integridade      : OK
+-------------------------------------------------

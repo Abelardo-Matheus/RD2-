@@ -1,0 +1,17 @@
+> python cliente.py --servidores 127.0.0.1:5100 --rtt 100 --perda 0.0 --cenario 2 --csv C:\Users\Matheus\Documents\TP_RC2_final\resultados_meu_pc\2026-12-14_2056\resultados.csv get teste80MB.bin
+
+Login feito.
+Baixando 'teste80MB.bin' (80000000 bytes)...
+
+------------------- RESULTADO -------------------
+tamanho          : 80.0 MB
+tempo            : 39.29 s
+vazão            : 16.29 Mbps
+RTT medido       : 111.0 ms
+retransmissões   : 0 (pacotes novos: 57143)
+perda medida     : 0.00 %
+corrompidos      : 0 pacotes descartados pelo checksum
+SHA-256 original : 93561f7a5c8e98be756b7c44b7d7ff0365672fce36afedbb30d65735e27aba7f
+SHA-256 recebido : 93561f7a5c8e98be756b7c44b7d7ff0365672fce36afedbb30d65735e27aba7f
+integridade      : OK
+-------------------------------------------------

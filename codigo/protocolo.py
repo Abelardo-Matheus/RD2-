@@ -64,6 +64,7 @@ def de_json(dados):
 def criar_socket(porta=0):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 * 1024 * 1024)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4 * 1024 * 1024)   # cabe uma janela inteira
     if hasattr(socket, "SIO_UDP_CONNRESET"):        # só no Windows: evita erro falso
         s.ioctl(socket.SIO_UDP_CONNRESET, False)    # quando o outro lado já fechou
     s.bind(("0.0.0.0", porta))
@@ -94,7 +95,10 @@ class Rede:
             pacote[random.randrange(len(pacote))] ^= 0xFF  # pacote "corrompido"
             pacote = bytes(pacote)
         if self.atraso == 0:
-            self.sock.sendto(pacote, destino)
+            try:
+                self.sock.sendto(pacote, destino)
+            except OSError:
+                pass       # placa de rede ocupada: conta como pacote perdido (será reenviado)
         else:
             self.fila.append((time.time() + self.atraso, pacote, destino))
 
@@ -260,6 +264,9 @@ def receber_arquivo(rede, destino, tamanho):
             while esperado < total and partes[esperado] is not None:
                 esperado += 1
             rede.enviar(montar(ACK, p.seq, esperado), destino)
+
+        elif p.tipo == ERRO:
+            raise RuntimeError(p.dados.decode())
 
         elif p.tipo == FIN and esperado == total:
             hora_fim = time.time()

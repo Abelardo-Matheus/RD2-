@@ -1,0 +1,3 @@
+> python cliente.py --servidores 127.0.0.1:5100 --senha errada list
+
+ERRO: senha incorreta
